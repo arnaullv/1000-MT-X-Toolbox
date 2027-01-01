@@ -1,0 +1,101 @@
+<resources>
+    <string name="app_name">MT-X Diag</string>
+    <string name="bike_model">CFMoto 1000 MT-X</string>
+    <string name="hero_image_desc">CFMoto 1000 MT-X motorcycle illustration</string>
+
+    <!-- Navigation -->
+    <string name="tab_live">Live</string>
+    <string name="tab_faults">Faults</string>
+    <string name="tab_service">Service</string>
+    <string name="tab_tools">Tools</string>
+
+    <!-- Connection -->
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="connecting">Connecting…</string>
+    <string name="connected">Connected</string>
+    <string name="not_connected">Not Connected</string>
+    <string name="adapter_sheet_title">Select Adapter</string>
+    <string name="adapter_sheet_subtitle">Pair your OBDLink LX or ELM327 in Android Bluetooth settings first, then select it below.</string>
+    <string name="no_paired_devices">No paired Bluetooth devices found.</string>
+    <string name="bluetooth_disabled">Bluetooth is turned off. Enable it to connect to your adapter.</string>
+    <string name="permission_required_title">Bluetooth Permission Required</string>
+    <string name="permission_required_body">Grant Nearby Devices access to connect to your OBDLink LX or ELM327 adapter.</string>
+    <string name="grant_permission">Allow Access</string>
+    <string name="open_bluetooth_settings">Bluetooth Settings</string>
+    <string name="refresh">Refresh</string>
+
+    <!-- Live Data -->
+    <string name="live_polling_start">Start Live</string>
+    <string name="live_polling_stop">Pause</string>
+    <string name="live_status_hint">Connect an adapter to stream live telemetry from the ECU.</string>
+    <string name="live_section_core">Engine &amp; Drivetrain</string>
+    <string name="live_section_switches">Switches</string>
+    <string name="live_section_sensors">Temperatures &amp; O2</string>
+    <string name="live_section_extra">Additional PIDs</string>
+    <string name="show_more">Show More</string>
+    <string name="show_less">Show Less</string>
+
+    <!-- Trouble Codes -->
+    <string name="faults_title">Trouble Codes</string>
+    <string name="faults_read">Read Codes</string>
+    <string name="faults_clear">Clear Codes</string>
+    <string name="faults_clear_title">Clear Trouble Codes?</string>
+    <string name="faults_clear_message">Make sure the ignition is ON and the engine is OFF. Active faults will reappear if the underlying issue persists.</string>
+    <string name="faults_empty_disconnected">Connect your adapter to scan active and pending trouble codes.</string>
+    <string name="faults_empty_clean">No Fault Codes</string>
+    <string name="faults_empty_clean_sub">Last scan completed with zero active or pending DTCs.</string>
+    <string name="faults_pending_badge">Pending</string>
+    <string name="faults_active_badge">Active</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm">Confirm</string>
+    <string name="close">Close</string>
+
+    <!-- Service -->
+    <string name="service_title">Service Reset</string>
+    <string name="service_status_section">Current Status</string>
+    <string name="service_reset_section">Reset Functions</string>
+    <string name="service_count_title">Service Count</string>
+    <string name="service_count_did">F205</string>
+    <string name="service_remaining_title">Next Service In</string>
+    <string name="service_remaining_did">F206</string>
+    <string name="service_read_all">Read Status</string>
+    <string name="service_reset_custom_title">Custom Distance Reset</string>
+    <string name="service_reset_custom_sub">Write a custom km interval using function F206</string>
+    <string name="service_reset_default_title">Default Reset (5,000 km)</string>
+    <string name="service_reset_default_sub">Reset service interval to factory default using F200</string>
+    <string name="service_custom_dialog_title">Next Service Distance</string>
+    <string name="service_custom_dialog_hint">Enter kilometers until the next scheduled service (500 – 30,000 km).</string>
+    <string name="service_default_dialog_title">Reset to 5,000 km?</string>
+    <string name="service_default_dialog_message">This runs routine F200 to reset the service reminder back to the default 5,000 km interval.</string>
+    <string name="service_security_note">Advanced writes may require ECU security access (Service 0x27). Configure exact seed-key parameters in Protocol Settings once verified.</string>
+
+    <!-- Tools -->
+    <string name="tools_title">Tools</string>
+    <string name="tpms_title">TPMS</string>
+    <string name="tpms_elm_warning">TPMS may not be available on standard ELM327 Bluetooth adapters. Direct CAN routing or a specialized adapter may be required.</string>
+    <string name="tpms_read_ids">Read Sensor IDs</string>
+    <string name="tpms_learn_title">Sensor Learn Routine</string>
+    <string name="tpms_learn_warning">Untested procedure — proceed with caution. Keep the motorcycle stationary with ignition ON before running.</string>
+    <string name="tpms_learn_confirm_title">Run Untested TPMS Learn?</string>
+    <string name="tpms_learn_confirm_body">This TPMS learning routine has not been verified on a production CFMoto 1000 MT-X yet. Incorrect writes could require dealer re-pairing. Continue only at your own risk.</string>
+    <string name="tpms_run_anyway">Run Anyway</string>
+    <string name="tpms_front">Front Wheel</string>
+    <string name="tpms_rear">Rear Wheel</string>
+
+    <!-- Quickshifter -->
+    <string name="qs_title">Quickshifter Calibration</string>
+    <string name="qs_disabled_banner">Disabled — These procedures are untested and engine ECU security access (Service 0x27) is not yet implemented.</string>
+    <string name="qs_badge_locked">Disabled • Untested</string>
+
+    <!-- Settings & Console -->
+    <string name="settings_title">Settings</string>
+    <string name="protocol_profile_title">Protocol Profile</string>
+    <string name="console_title">Raw OBD / UDS Console</string>
+    <string name="about_title">Open Source &amp; Transparency</string>
+    <string name="about_repo_url">https://github.com/arnaullv/Cfmoto-MTX-1000-OBD</string>
+    <string name="send">Send</string>
+    <string name="clear_log">Clear</string>
+    <string name="save">Save</string>
+    <string name="reset_defaults">Reset Defaults</string>
+</resources>
