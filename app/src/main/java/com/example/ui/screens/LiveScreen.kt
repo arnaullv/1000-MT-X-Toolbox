@@ -115,9 +115,10 @@ fun LiveScreen(
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                         Text(
-                            text = stringResource(R.string.bike_model),
+                            text = stringResource(R.string.vin_label, state.vin ?: "-"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("header_vin_text"),
                         )
                     }
                     IconButton(

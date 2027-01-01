@@ -159,5 +159,35 @@ class UdsParserTest {
         assertTrue(pendingThenEmpty is DiagnosticResult.Success)
         assertTrue((pendingThenEmpty as DiagnosticResult.Success).data.isEmpty())
     }
+
+    @Test
+    fun parsesVinFromObdMode09AndUdsF190() {
+        val sampleVin = "LCE266123S6000123"
+        val vinBytesHex = sampleVin.map { "%02X".format(it.code) }
+
+        // Multi-frame ISO-TP Mode 09 02 reply (length line + 0:, 1:, 2:)
+        val mode09Payload = listOf("49", "02", "01") + vinBytesHex
+        val multiFrameMode09 = """
+            014
+            0: ${mode09Payload.subList(0, 6).joinToString(" ")}
+            1: ${mode09Payload.subList(6, 13).joinToString(" ")}
+            2: ${mode09Payload.subList(13, 20).joinToString(" ")}
+        """.trimIndent()
+        assertEquals(sampleVin, UdsParser.parseVin(multiFrameMode09))
+
+        // Single-line Mode 09 02 reply
+        val singleLineMode09 = mode09Payload.joinToString(" ")
+        assertEquals(sampleVin, UdsParser.parseVin(singleLineMode09))
+
+        // UDS 22 F1 90 reply with trailing 00 padding
+        val udsF190 = (listOf("62", "F1", "90") + vinBytesHex + listOf("00", "00")).joinToString(" ")
+        assertEquals(sampleVin, UdsParser.parseVin(udsF190))
+
+        // Invalid / unavailable responses must return null
+        assertEquals(null, UdsParser.parseVin("NO DATA"))
+        assertEquals(null, UdsParser.parseVin("7F 09 11"))
+        val allZeros = (listOf("49", "02", "01") + List(17) { "30" }).joinToString(" ")
+        assertEquals(null, UdsParser.parseVin(allZeros))
+    }
 }
 

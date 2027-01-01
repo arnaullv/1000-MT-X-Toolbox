@@ -112,15 +112,17 @@ object MtxProtocolSpec {
     const val PID_CONTROL_VOLTAGE = "0142"
     const val PID_AMBIENT_TEMP = "0146"
 
-    // Standard OBD-II DTC Modes
+    // Standard OBD-II DTC & Vehicle Info Modes
     const val MODE_READ_DTC = "03"
     const val MODE_CLEAR_DTC = "04"
     const val MODE_READ_PENDING_DTC = "07"
+    const val MODE_READ_VIN = "0902"
 
     // Standard UDS Services (ISO 14229)
     const val UDS_EXTENDED_SESSION = "1003"
     const val UDS_CLEAR_ALL_DTC = "14FFFFFF"
     const val UDS_READ_CONFIRMED_DTC = "190209"
+    const val DID_VIN = "F190"
 
     // Confirmed 3 Quickshifter / Gear procedures from dealer tool XML (blocked: MSE8.0_ECU.dll unsolved)
     val quickshifterProcedures: List<QuickshifterProcedure> = listOf(

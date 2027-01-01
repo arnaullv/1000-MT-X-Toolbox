@@ -386,4 +386,49 @@ object UdsParser {
         val d4 = (lo and 0x0F).toString(16).uppercase()
         return "$prefix$d1$d2$d3$d4"
     }
+
+    /**
+     * Parses a vehicle VIN from either:
+     * - Standard OBD-II Mode 09 PID 02 (`49 02 <count> <17 ASCII bytes>`)
+     * - UDS ReadDataByIdentifier F190 (`62 F1 90 <17 ASCII bytes>`)
+     */
+    fun parseVin(rawResponse: String): String? {
+        if (isElmError(rawResponse)) return null
+        for (msg in splitResponseMessages(rawResponse)) {
+            val dataHex = when {
+                msg.startsWith("4902") -> {
+                    val afterHeader = msg.substring(4)
+                    // Skip the 1-byte message count (usually "01") before ASCII VIN bytes
+                    if (afterHeader.length > 2) afterHeader.substring(2) else continue
+                }
+                msg.startsWith("62F190") -> msg.substring(6)
+                else -> continue
+            }
+
+            val chars = StringBuilder()
+            var i = 0
+            while (i + 2 <= dataHex.length) {
+                val b = dataHex.substring(i, i + 2).toIntOrNull(16) ?: break
+                i += 2
+                if (b in 0x20..0x7E) {
+                    val ch = b.toChar().uppercaseChar()
+                    if (ch in 'A'..'Z' || ch in '0'..'9') {
+                        chars.append(ch)
+                    }
+                }
+            }
+
+            val candidate = chars.toString()
+                .let { if (it.length > 17) it.substring(0, 17) else it }
+
+            if (
+                candidate.length in 11..17 &&
+                !candidate.all { it == '0' } &&
+                !candidate.all { it == 'F' }
+            ) {
+                return candidate
+            }
+        }
+        return null
+    }
 }

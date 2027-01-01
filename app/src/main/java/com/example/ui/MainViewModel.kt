@@ -68,6 +68,7 @@ data class MainUiState(
     val loggingEnabled: Boolean = true,
     val logFileSizeBytes: Long = 0L,
     val customGithubUrl: String = "",
+    val vin: String? = null,
 ) {
     val resolvedGithubRepoUrl: String
         get() = BuildConfig.GITHUB_REPO_URL
@@ -195,13 +196,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val voltage = (result as? ConnectionState.Connected)?.batteryVoltage
                 state.copy(
                     connectionState = result,
+                    vin = if (result is ConnectionState.Connected) state.vin else null,
                     telemetry = if (voltage != null) state.telemetry.copy(batteryVoltage = voltage) else state.telemetry,
                 )
             }
             if (result is ConnectionState.Connected) {
                 prefsRepo.saveLastAdapter(adapter.name, adapter.address)
+                val foundVin = readVin(_uiState.value.protocolProfile)
+                _uiState.update { it.copy(vin = foundVin) }
             }
         }
+    }
+
+    private suspend fun readVin(profile: MtxProtocolProfile): String? {
+        val attempts = listOf(
+            Triple("Engine 0902", profile.engineTxId to profile.engineRxId, MtxProtocolSpec.MODE_READ_VIN),
+            Triple(
+                "Engine 22F190",
+                profile.engineTxId to profile.engineRxId,
+                MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_VIN),
+            ),
+            Triple(
+                "Dash 22F190",
+                profile.dashboardTxId to profile.dashboardRxId,
+                MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_VIN),
+            ),
+        )
+        for ((label, ids, cmd) in attempts) {
+            try {
+                val raw = btClient.sendWithTargetHeader(ids.first, ids.second, cmd, 2200)
+                val parsed = UdsParser.parseVin(raw)
+                if (parsed != null) {
+                    appendLog(LogDirection.INFO, "[VIN] Read $parsed via $label")
+                    return parsed
+                }
+            } catch (e: Exception) {
+                appendLog(LogDirection.INFO, "[VIN] $label skipped: ${e.message ?: e.javaClass.simpleName}")
+                if (e is IOException) break
+            }
+        }
+        appendLog(LogDirection.INFO, "[VIN] Unavailable from ECU")
+        return null
     }
 
     private fun reconnectIfDisconnected(reason: String, delayMs: Long = 0L) {
@@ -243,6 +278,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     connectionState = ConnectionState.Error("Connection lost during $context. Reconnecting…"),
                     isLivePolling = false,
+                    vin = null,
                 )
             }
             reconnectIfDisconnected("Link drop during $context", delayMs = 1200L)
@@ -263,6 +299,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     connectionState = ConnectionState.Disconnected,
                     isLivePolling = false,
+                    vin = null,
                 )
             }
         }

@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">1000 MT-X Toolbox</string>
     <string name="bike_model">CFMoto 1000 MT-X</string>
+    <string name="vin_label">VIN: %1$s</string>
     <string name="hero_image_desc">CFMoto 1000 MT-X motorcycle illustration</string>
 
     <!-- Navigation -->
