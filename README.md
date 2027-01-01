@@ -108,7 +108,7 @@ During **Quickshifter Self-Learning** (`Engine 7E0/7E8`), **DID `0253` and `0254
 
 ## Getting the APK / Building from Source
 
-- **Pre-built APK:** Check the repository's **Releases** tab (`latest` pre-release tag) or the **Actions** tab artifact (`1000MTX-Toolbox-v0.1`), built automatically by `.github/workflows/build-apk.yml`.
+- **Pre-built APK:** Check the repository's **Releases** tab (`latest` pre-release tag) or the **Actions** tab artifact (`1000MTX-Toolbox-v0.2`), built automatically by `.github/workflows/build-apk.yml`.
 - **Automatic GitHub URL:** APKs built via GitHub Actions automatically embed the exact repository URL on the **About** screen.
 - **Build locally:**
   ```bash
