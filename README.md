@@ -6,6 +6,19 @@ Protocol definitions, module addresses, DIDs, and security-access constants are 
 
 ---
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><b>Live Telemetry</b><br/><img src="public/assets/aistudio/Screenshot_20270101_145107_1000_MT-X_Toolbox_b3f0bd92.jpg" width="200" alt="Live telemetry screen showing RPM, speed, gear, battery, and throttle" /></td>
+    <td align="center"><b>Switches &amp; Sensors</b><br/><img src="public/assets/aistudio/Screenshot_20270101_145115_1000_MT-X_Toolbox_55e244ea.jpg" width="200" alt="Live screen showing clutch lever, sidestand, coolant, intake air, and O2 sensors" /></td>
+    <td align="center"><b>Service Reset</b><br/><img src="public/assets/aistudio/Screenshot_20270101_145202_1000_MT-X_Toolbox_bacc3135.jpg" width="200" alt="Service reset screen reading F205 and F206 from the dashboard" /></td>
+    <td align="center"><b>TPMS &amp; Tools</b><br/><img src="public/assets/aistudio/Screenshot_20270101_145153_1000_MT-X_Toolbox_c08d80ce.jpg" width="200" alt="TPMS sensor ID reading and learn tools screen" /></td>
+  </tr>
+</table>
+
+---
+
 ## ⚠️ Important Disclaimer — Use at Your Own Risk
 
 **Read carefully before connecting this app to any motorcycle:**
