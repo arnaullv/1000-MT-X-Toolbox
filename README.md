@@ -58,6 +58,8 @@ Protocol definitions, module addresses, DIDs, and security-access constants are 
   - Optional **Collect App Logs** checkbox on the **About** screen (records startup, navigation, Bluetooth frames, live summaries, faults, service resets, TPMS, and module scans into a local rolling 512 KB file).
   - **Send Log** shares the log as a `.txt` attachment via the standard Android share sheet; **Clear Saved Logs** deletes it anytime.
   - 100% local: no cloud backend, no user accounts, no ads, no analytics, and no automatic data uploads.
+- **Languages**
+  - English, Spanish, Catalan, French, Italian, German, and Russian (follows your Android device language or Android 13+ per-app language setting).
 
 ---
 
@@ -71,6 +73,36 @@ Protocol definitions, module addresses, DIDs, and security-access constants are 
 - **No Bluetooth Low Energy (BLE) adapters yet:** Only Bluetooth Classic (SPP/RFCOMM) adapters are currently supported.
 - **No iOS version:** Android only (Android 7.0 / API 24 and newer).
 - **No official CFMoto support:** Do not contact CFMoto dealers or support regarding this app.
+
+---
+
+## How Quickshifter Self-Learning Works (DID `0253` & `0254`)
+
+> **Status:** Documented for reference only and **currently disabled** in the app because Engine ECU security access (`MSE8.0_ECU.dll`) is not solved yet and the procedure is untested on hardware.
+
+During **Quickshifter Self-Learning** (`Engine 7E0/7E8`), **DID `0253` and `0254` are NOT the clutch switch** (the clutch switch is **`0190`** / **`0238`**). They are the **step-by-step feedback DIDs** polled between gear shifts so the diagnostic app knows whether the ECU accepted the current shift and it is time to move to the next gear:
+
+1. **Preconditions checked via `22 <DID>`:**
+   - Battery voltage > 12.0 V (`010A`, factor `0.1`)
+   - Gear = Neutral (`0132 = 00`)
+   - Clutch lever pulled in (`0190`)
+   - Sidestand up (`0237`)
+   - Engine idling at 1,200 – 1,800 rpm (`0104`, factor `0.5`)
+   - Motorcycle stable on a rear-wheel paddock stand
+2. **Start session & routine:**
+   - Enter Extended Session (`10 03`) and unlock Engine ECU security (`27 01` / `27 02`, blocked on `MSE8.0_ECU.dll`).
+   - Send `31 01 FF 04` to start quickshifter self-learning.
+3. **Shift sequence & `0253` / `0254` feedback loop:**
+   - Shift cleanly in exact order, pausing ~2 seconds in each gear:
+     `N → 1 → 2 → 3 → 4 → 5 → 6 → 5 → 4 → 3 → 2 → 1 → N`
+   - Between shifts, the app polls **`22 02 53`** / **`22 02 54`** as the ECU handshake:
+     - **`01`** = Step accepted / done → advance to the next gear.
+     - **`00`** = Still in progress → keep waiting and re-poll (up to 6–20 retries).
+     - **`03`** = Aborted → stop the routine and check preconditions or fault codes.
+4. **Final verification:**
+   - Once back in Neutral, read **`22 02 40`**. A value of **`01`** confirms the full learning procedure completed successfully.
+
+*(Related documented Engine ECU routines, also disabled: **Gear Position Self-Learning** via `31 01 FF 02` verified with `0230`/`0231`, and **Clear Learned Values** via `31 01 FF 05` / `FF 03` verified with `0256`/`0232`.)*
 
 ---
 
@@ -96,9 +128,3 @@ This project is released under the **PolyForm Noncommercial License 1.0.0** (`SP
 > **Note on terminology:** Strict OSI-approved "open source" licenses legally cannot prohibit commercial use. **PolyForm Noncommercial 1.0.0** is a widely adopted *source-available* license created specifically for software (unlike Creative Commons NC licenses, which are intended for documentation and media rather than code).
 
 See the [LICENSE](LICENSE) file and the official text at [https://polyformproject.org/licenses/noncommercial/1.0.0/](https://polyformproject.org/licenses/noncommercial/1.0.0/).
-
----
-
-## Credits
-
-- CFMoto 1000 MT-X (CF900-2H / CF9002) protocol reverse-engineering data: [https://github.com/arnaullv/Cfmoto-MTX-1000-OBD](https://github.com/arnaullv/Cfmoto-MTX-1000-OBD)

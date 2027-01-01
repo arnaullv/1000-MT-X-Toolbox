@@ -1,0 +1,154 @@
+<resources>
+    <string name="app_name">1000 MT-X Toolbox</string>
+    <string name="bike_model">CFMoto 1000 MT-X</string>
+    <string name="hero_image_desc">Illustration des Motorrads CFMoto 1000 MT-X</string>
+
+    <!-- Navigation -->
+    <string name="tab_live">Live</string>
+    <string name="tab_faults">Fehler</string>
+    <string name="tab_service">Service</string>
+    <string name="tab_tools">Tools</string>
+
+    <!-- Connection -->
+    <string name="connect">Verbinden</string>
+    <string name="disconnect">Trennen</string>
+    <string name="disconnect_short">Aus</string>
+    <string name="connecting">Verbinde…</string>
+    <string name="reconnecting_to">Verbinde erneut mit %1$s…</string>
+    <string name="connected">Verbunden</string>
+    <string name="not_connected">Nicht verbunden</string>
+    <string name="adapter_sheet_title">Adapter auswählen</string>
+    <string name="adapter_sheet_subtitle">Kopple zuerst deinen OBDLink LX oder ELM327 in den Android-Bluetooth-Einstellungen und wähle ihn unten aus.</string>
+    <string name="no_paired_devices">Keine gekoppelten Bluetooth-Geräte gefunden.</string>
+    <string name="bluetooth_disabled">Bluetooth ist deaktiviert. Aktiviere es, um eine Verbindung herzustellen.</string>
+    <string name="permission_required_title">Bluetooth-Berechtigung erforderlich</string>
+    <string name="permission_required_body">Erlaube den Zugriff auf Geräte in der Nähe, um deinen OBDLink LX oder ELM327 Adapter zu verbinden.</string>
+    <string name="grant_permission">Zugriff erlauben</string>
+    <string name="open_bluetooth_settings">Bluetooth-Einstellungen</string>
+    <string name="refresh">Aktualisieren</string>
+    <string name="send_app_log">Protokoll senden</string>
+
+    <!-- Live Data -->
+    <string name="live_polling_start">Start</string>
+    <string name="live_polling_stop">Pause</string>
+    <string name="live_status_hint">Verbinde einen Adapter, um Live-Daten aus dem Steuergerät anzuzeigen.</string>
+    <string name="live_section_core">Motor &amp; Antrieb</string>
+    <string name="live_section_switches">Schalter</string>
+    <string name="live_section_sensors">Temperaturen &amp; O2</string>
+    <string name="live_section_extra">Weitere PIDs</string>
+    <string name="show_more">Mehr anzeigen</string>
+    <string name="show_less">Weniger anzeigen</string>
+    <string name="metric_rpm">Motordrehzahl</string>
+    <string name="metric_speed">Geschwindigkeit</string>
+    <string name="metric_gear">Gang</string>
+    <string name="metric_battery">Batterie</string>
+    <string name="metric_throttle">Drosselklappe</string>
+    <string name="metric_oil_pressure">Öldruck</string>
+    <string name="metric_clutch_lever">Kupplungshebel</string>
+    <string name="metric_clutch_active">Gezogen</string>
+    <string name="metric_clutch_inactive">Gelöst</string>
+    <string name="metric_sidestand">Seitenständer</string>
+    <string name="metric_sidestand_active">Ausgeklappt</string>
+    <string name="metric_sidestand_inactive">Eingeklappt</string>
+    <string name="metric_coolant">Kühlmittel</string>
+    <string name="metric_intake">Ansaugluft</string>
+    <string name="metric_o2_1">O2-Sensor 1</string>
+    <string name="metric_o2_2">O2-Sensor 2</string>
+    <string name="metric_engine_load">Motorlast</string>
+    <string name="metric_map_pressure">MAP-Druck</string>
+    <string name="metric_timing_adv">Zündzeitpunkt</string>
+    <string name="metric_ambient_temp">Außentemp.</string>
+    <string name="metric_shifter_sensor">Schaltsensor</string>
+
+    <!-- Trouble Codes -->
+    <string name="faults_title">Fehlercodes</string>
+    <string name="faults_subtitle">Diagnosefehlercodes lesen und löschen</string>
+    <string name="faults_read">Codes lesen</string>
+    <string name="faults_clear">Löschen</string>
+    <string name="faults_clear_title">Fehlercodes löschen?</string>
+    <string name="faults_clear_message">Stelle sicher, dass die Zündung EIN und der Motor AUS ist. Aktive Fehler erscheinen erneut, wenn die Ursache weiterhin besteht.</string>
+    <string name="faults_empty_disconnected">Verbinde deinen Adapter, um aktive und ausstehende Fehlercodes zu scannen.</string>
+    <string name="faults_empty_clean">Keine Fehlercodes</string>
+    <string name="faults_empty_clean_sub">Letzter Scan ohne aktive oder ausstehende DTCs abgeschlossen.</string>
+    <string name="faults_pending_badge">Ausstehend</string>
+    <string name="faults_active_badge">Aktiv</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="confirm">Bestätigen</string>
+    <string name="close">Schließen</string>
+    <string name="back">Zurück</string>
+
+    <!-- Service -->
+    <string name="service_title">Service-Reset</string>
+    <string name="service_subtitle">Zähler lesen und Wartungsintervalle zurücksetzen</string>
+    <string name="service_status_section">Aktueller Status</string>
+    <string name="service_reset_section">Reset-Funktionen</string>
+    <string name="service_count_title">Service-Anzahl</string>
+    <string name="service_count_did">F205</string>
+    <string name="service_remaining_title">Nächster Service in</string>
+    <string name="service_remaining_did">F206</string>
+    <string name="service_read_all">Status lesen</string>
+    <string name="service_reset_custom_title">Benutzerdefiniertes Intervall</string>
+    <string name="service_reset_custom_sub">Eigenes km-Intervall über Funktion F206 schreiben</string>
+    <string name="service_reset_default_title">Standard-Reset (5.000 km)</string>
+    <string name="service_reset_default_sub">Serviceintervall über F200 auf Werkswert zurücksetzen</string>
+    <string name="service_custom_dialog_title">Nächstes Serviceintervall</string>
+    <string name="service_custom_dialog_hint">Kilometer bis zum nächsten Service eingeben (500 – 30.000 km).</string>
+    <string name="service_km_label">Kilometer (km)</string>
+    <string name="service_write_did">%1$s schreiben</string>
+    <string name="service_reset_did">Reset (%1$s)</string>
+    <string name="service_default_dialog_title">Auf 5.000 km zurücksetzen?</string>
+    <string name="service_default_dialog_message">Führt Funktion F200 aus, um die Serviceanzeige auf das Standardintervall von 5.000 km zurückzusetzen.</string>
+    <string name="service_security_note">Erweiterte Schreibvorgänge erfordern ECU-Sicherheitszugriff (Service 0x27).</string>
+
+    <!-- Tools -->
+    <string name="tools_title">Tools</string>
+    <string name="tools_subtitle">TPMS-Sensoren, Quickshifter und CF900-2H Bus-Scan</string>
+    <string name="tpms_title">TPMS</string>
+    <string name="tpms_obdlink_note">OBDLink LX (STN-Chipsatz) ist für 22 08 02 bestätigt funktionsfähig. Standard-ELM327-Adapter scheitern oft bei Multi-Frame-TPMS-Befehlen.</string>
+    <string name="tpms_elm_warning">TPMS ist mit Standard-ELM327-Adaptern eventuell nicht verfügbar. Direktes CAN-Routing oder ein geeigneter Adapter kann nötig sein.</string>
+    <string name="tpms_read_ids">Sensor-IDs lesen</string>
+    <string name="tpms_read_ids_cmd">Sensor-IDs lesen (22 08 02)</string>
+    <string name="tpms_learn_status_fmt">Lernstatus (22 06 00): 0x%1$s</string>
+    <string name="tpms_learn_front_cmd">Vorne anlernen (5390)</string>
+    <string name="tpms_learn_rear_cmd">Hinten anlernen (5391)</string>
+    <string name="tpms_learn_title">Sensor-Anlernroutine</string>
+    <string name="tpms_learn_warning">Ungetestetes Verfahren — vorsichtig vorgehen. Motorrad mit Zündung EIN abstellen.</string>
+    <string name="tpms_learn_confirm_title">Ungetestetes TPMS-Anlernen starten?</string>
+    <string name="tpms_learn_confirm_title_wheel">Ungetestetes TPMS-Anlernen (%1$s) starten?</string>
+    <string name="tpms_learn_confirm_body">Diese TPMS-Anlernroutine wurde noch nicht an einer Serien-CFMoto 1000 MT-X verifiziert. Fehlerhafte Schreibvorgänge können eine Neucodierung beim Händler erfordern. Nutzung auf eigene Gefahr.</string>
+    <string name="tpms_run_anyway">Trotzdem starten</string>
+    <string name="tpms_front">Vorderrad</string>
+    <string name="tpms_rear">Hinterrad</string>
+    <string name="modules_identify_btn">6 CF900-2H-Module erkennen</string>
+
+    <!-- Quickshifter -->
+    <string name="qs_title">Quickshifter-Kalibrierung</string>
+    <string name="qs_disabled_banner">Deaktiviert — Exakte Routinen stammen aus ActiaDiag.db XML, aber der Motor-ECU-Sicherheitszugriff (MSE8.0_ECU.dll) ist noch nicht gelöst und die Verfahren sind ungetestet.</string>
+    <string name="qs_badge_locked">Deaktiviert • Ungetestet</string>
+    <string name="qs_badge_pending">Deaktiviert • MSE8.0_ECU.dll offen</string>
+    <string name="qs_preconditions">Voraussetzungen (über 22&lt;DID&gt;)</string>
+    <string name="qs_steps">Arbeitsschritte</string>
+    <string name="qs_disabled_button">Deaktiviert — Motorsicherheit offen</string>
+
+    <!-- About -->
+    <string name="settings_title">Über</string>
+    <string name="about_title">1000 MT-X Toolbox</string>
+    <string name="about_subtitle">Einfache OBD-II- und UDS-Bluetooth-Diagnose für die CFMoto 1000 MT-X.</string>
+    <string name="about_row_subtitle">App-Version und GitHub-Quellcode-Link</string>
+    <string name="about_version_fmt">Version %1$s</string>
+    <string name="about_source_code">Quellcode (GitHub)</string>
+    <string name="about_open_github">Auf GitHub öffnen</string>
+    <string name="about_github_auto_hint">Wird bei GitHub-Actions-Builds automatisch eingebettet oder oben über das Bearbeiten-Symbol eingeben.</string>
+    <string name="about_github_dialog_title">GitHub-Repository-URL</string>
+    <string name="about_github_dialog_body">Gib die GitHub-URL dieses Android-APK-Repositorys ein.</string>
+    <string name="about_github_field_label">Repository-URL</string>
+    <string name="about_github_url_error">URL muss mit https:// beginnen</string>
+    <string name="about_diagnostics_logs">Diagnose &amp; Protokolle</string>
+    <string name="logs_collect_title">App-Protokolle sammeln</string>
+    <string name="logs_collect_subtitle">Zeichnet Bluetooth, Live-Daten, Fehler, Service und Tools auf</string>
+    <string name="logs_send_fmt">Protokoll senden (%1$s)</string>
+    <string name="logs_clear">Gespeicherte Protokolle löschen</string>
+    <string name="logs_empty_label">Leer</string>
+    <string name="save">Speichern</string>
+    <string name="reset_defaults">Standardwerte</string>
+</resources>
