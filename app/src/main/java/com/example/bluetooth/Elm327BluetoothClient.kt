@@ -29,6 +29,7 @@ import java.util.UUID
 class Elm327BluetoothClient(
     private val context: Context,
     private val onLog: (LogDirection, String) -> Unit,
+    private val shouldLog: () -> Boolean = { true },
 ) {
     companion object {
         private const val TAG = "MTX-BT"
@@ -99,6 +100,7 @@ class Elm327BluetoothClient(
     }
 
     private fun log(dir: LogDirection, msg: String) {
+        if (!shouldLog()) return
         when (dir) {
             LogDirection.ERROR -> Log.e(TAG, msg)
             else -> Log.d(TAG, "[$dir] $msg")
@@ -192,7 +194,9 @@ class Elm327BluetoothClient(
             return@withContext ConnectionState.Error("Bluetooth is turned off.")
         }
 
-        disconnectInternal()
+        ioMutex.withLock {
+            disconnectInternal()
+        }
 
         try {
             adapter.cancelDiscovery()
@@ -301,13 +305,13 @@ class Elm327BluetoothClient(
                 connectedSocket?.close()
             } catch (_: IOException) {
             }
-            disconnectInternal()
+            ioMutex.withLock { disconnectInternal() }
             val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
             val msg = "Could not connect to $displayName ($detail). Close other OBD apps (like OBDLink) and retry."
             log(LogDirection.ERROR, msg)
             ConnectionState.Error(msg)
         } catch (e: SecurityException) {
-            disconnectInternal()
+            ioMutex.withLock { disconnectInternal() }
             val msg = "Bluetooth permission denied (${e.message ?: "SecurityException"})."
             log(LogDirection.ERROR, msg)
             ConnectionState.Error(msg)

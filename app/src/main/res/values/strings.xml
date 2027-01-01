@@ -92,6 +92,8 @@
     <string name="settings_title">About</string>
     <string name="about_title">1000 MT-X Toolbox</string>
     <string name="about_subtitle">Simple OBD-II and UDS Bluetooth diagnostics for the CFMoto 1000 MT-X.</string>
+    <string name="logs_collect_title">Collect App Logs</string>
+    <string name="logs_collect_subtitle">Record Bluetooth, live data, faults, service, and tool events</string>
     <string name="save">Save</string>
     <string name="reset_defaults">Reset Defaults</string>
 </resources>

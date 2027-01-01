@@ -169,7 +169,7 @@ fun LiveScreen(
                                 .height(48.dp)
                                 .testTag("share_bt_log_button"),
                         ) {
-                            Text("Share Connection Log")
+                            Text("Send App Log")
                         }
                     }
                 }

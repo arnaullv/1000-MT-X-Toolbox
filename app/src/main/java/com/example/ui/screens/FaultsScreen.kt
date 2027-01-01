@@ -119,6 +119,15 @@ fun FaultsScreen(
                 }
             }
 
+            if (state.connectionState is ConnectionState.Connecting) {
+                item {
+                    NoticeBanner(
+                        text = "Reconnecting to ${state.connectionState.deviceName}…",
+                        tone = BannerTone.INFO,
+                    )
+                }
+            }
+
             item {
                 SegmentedControl(
                     items = ecuTargets.map { it.shortLabel },

@@ -200,6 +200,15 @@ fun ServiceScreen(
                 }
             }
 
+            if (state.connectionState is ConnectionState.Connecting) {
+                item {
+                    NoticeBanner(
+                        text = "Reconnecting to ${state.connectionState.deviceName}…",
+                        tone = BannerTone.INFO,
+                    )
+                }
+            }
+
             // Status Cards (F205 & F206)
             item {
                 Column {

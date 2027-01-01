@@ -20,6 +20,10 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val rawRepoUrl = (project.findProperty("appGithubRepoUrl") as? String)?.trim().orEmpty()
+    val escapedRepoUrl = rawRepoUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "GITHUB_REPO_URL", "\"$escapedRepoUrl\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

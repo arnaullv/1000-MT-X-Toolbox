@@ -49,6 +49,8 @@ class ProtocolPreferencesRepository(private val context: Context) {
         val TPMS_REAR_RID = stringPreferencesKey("tpms_rear_rid")
         val DASH_KEY_CONST = stringPreferencesKey("dash_key_const")
         val TPMS_KEY_CONST = stringPreferencesKey("tpms_key_const")
+        val LOGGING_ENABLED = booleanPreferencesKey("logging_enabled")
+        val APP_GITHUB_URL = stringPreferencesKey("app_github_url")
     }
 
     val protocolProfileFlow: Flow<MtxProtocolProfile> = context.mtxDataStore.data.map { p ->
@@ -93,10 +95,30 @@ class ProtocolPreferencesRepository(private val context: Context) {
         if (!addr.isNullOrBlank() && !name.isNullOrBlank()) name to addr else null
     }
 
+    val loggingEnabledFlow: Flow<Boolean> = context.mtxDataStore.data.map { p ->
+        p[Keys.LOGGING_ENABLED] ?: true
+    }
+
+    val appGithubUrlFlow: Flow<String> = context.mtxDataStore.data.map { p ->
+        p[Keys.APP_GITHUB_URL].orEmpty()
+    }
+
     suspend fun saveLastAdapter(name: String, address: String) {
         context.mtxDataStore.edit { p ->
             p[Keys.LAST_ADAPTER_NAME] = name
             p[Keys.LAST_ADAPTER_ADDRESS] = address
+        }
+    }
+
+    suspend fun setLoggingEnabled(enabled: Boolean) {
+        context.mtxDataStore.edit { p ->
+            p[Keys.LOGGING_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveAppGithubUrl(url: String) {
+        context.mtxDataStore.edit { p ->
+            p[Keys.APP_GITHUB_URL] = url.trim()
         }
     }
 

@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -168,19 +169,41 @@ private fun MtxDiagApp(viewModel: MainViewModel = viewModel()) {
                 }
 
                 val shareLog: () -> Unit = {
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, "1000 MT-X Toolbox Bluetooth Log")
-                        putExtra(Intent.EXTRA_TEXT, viewModel.buildShareableLog())
+                    val file = viewModel.prepareShareableLogFile()
+                    val shareIntent = if (file != null) {
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            file,
+                        )
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "1000 MT-X Toolbox App Log")
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                    } else {
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "1000 MT-X Toolbox App Log")
+                            putExtra(Intent.EXTRA_TEXT, viewModel.buildShareableLog())
+                        }
                     }
-                    context.startActivity(Intent.createChooser(shareIntent, "Share Connection Log"))
+                    context.startActivity(Intent.createChooser(shareIntent, "Send App Log"))
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     if (state.showSettingsScreen) {
                         SettingsScreen(
+                            appRepoUrl = state.resolvedGithubRepoUrl,
+                            canEditRepoUrl = BuildConfig.GITHUB_REPO_URL.isBlank(),
+                            loggingEnabled = state.loggingEnabled,
+                            logSizeBytes = state.logFileSizeBytes,
                             onBack = { viewModel.openSettings(false) },
+                            onSaveRepoUrl = viewModel::saveAppGithubUrl,
+                            onToggleLogging = viewModel::setLoggingEnabled,
                             onShareLog = shareLog,
+                            onClearLog = viewModel::clearConsoleLog,
                         )
                     } else {
                         when (state.selectedTab) {

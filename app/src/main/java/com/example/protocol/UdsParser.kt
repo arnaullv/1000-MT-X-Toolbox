@@ -226,52 +226,122 @@ object UdsParser {
         return value
     }
 
-    /** Parses standard OBD-II Mode 03 (`43`) or Mode 07 (`47`) DTC responses. */
-    fun parseObdDtcs(rawResponse: String, isPending: Boolean, ecu: EcuTarget): List<DtcEntry> {
-        val header = if (isPending) "47" else "43"
-        val bytes = parseObdBytes(rawResponse, header) ?: return emptyList()
-        if (bytes.isEmpty()) return emptyList()
+    /**
+     * Splits raw ELM327 / STN output into individual logical ECU messages.
+     * Reassembles ISO-TP multi-frame sequences ("0: ...", "1: ..."), while keeping
+     * separate single-frame responses (e.g. multiple ECUs replying "43 00") distinct.
+     */
+    private fun splitResponseMessages(rawResponse: String): List<String> {
+        val lines = rawResponse
+            .replace("\r", "\n")
+            .split("\n")
+            .map { it.trim().uppercase() }
+            .filter { it.isNotEmpty() }
 
-        val dtcStartIndex = if (bytes.size % 2 == 1) 1 else 0
-        val entries = mutableListOf<DtcEntry>()
-        var i = dtcStartIndex
-        while (i + 1 < bytes.size) {
-            val hi = bytes[i]
-            val lo = bytes[i + 1]
-            if (hi != 0 || lo != 0) {
-                val code = decodeDtcCode(hi, lo)
-                entries.add(
-                    DtcEntry(
-                        code = code,
-                        description = DtcDictionary.describe(code),
-                        isPending = isPending,
-                        ecu = ecu,
-                    )
-                )
+        val messages = mutableListOf<String>()
+        val currentMulti = StringBuilder()
+
+        fun flushMulti() {
+            if (currentMulti.isNotEmpty()) {
+                messages.add(currentMulti.toString())
+                currentMulti.setLength(0)
             }
-            i += 2
+        }
+
+        for (line in lines) {
+            val isIndexed = line.matches(Regex("^[0-9A-F]:.*"))
+            val body = line
+                .replace(Regex("^[0-9A-F]:"), "")
+                .replace(" ", "")
+            if (body.isEmpty() || body.length % 2 != 0 || !body.matches(Regex("^[0-9A-F]+$"))) {
+                continue
+            }
+            if (isIndexed) {
+                if (line.startsWith("0:")) flushMulti()
+                currentMulti.append(body)
+            } else {
+                flushMulti()
+                messages.add(body)
+            }
+        }
+        flushMulti()
+        return messages
+    }
+
+    /** Parses standard OBD-II Mode 03 (`43`) or Mode 07 (`47`) CAN ISO 15765-4 DTC responses. */
+    fun parseObdDtcs(rawResponse: String, isPending: Boolean, ecu: EcuTarget): List<DtcEntry> {
+        if (isElmError(rawResponse)) return emptyList()
+        val header = if (isPending) "47" else "43"
+        val expectedReqSid = if (isPending) "07" else "03"
+        val entries = mutableListOf<DtcEntry>()
+        val seenCodes = mutableSetOf<String>()
+
+        for (msg in splitResponseMessages(rawResponse)) {
+            if (msg.startsWith("7F$expectedReqSid")) continue
+            if (!msg.startsWith(header)) continue
+
+            val bytes = msg.substring(header.length)
+                .chunked(2)
+                .mapNotNull { if (it.length == 2) it.toIntOrNull(16) else null }
+
+            if (bytes.isEmpty()) continue
+
+            // ISO 15765-4 (CAN 11-bit 500k): first byte after 43/47 is ALWAYS the DTC count byte.
+            val count = bytes[0]
+            if (count <= 0) continue
+
+            var pairIdx = 0
+            var byteIdx = 1
+            while (pairIdx < count && byteIdx + 1 < bytes.size) {
+                val hi = bytes[byteIdx]
+                val lo = bytes[byteIdx + 1]
+                // Skip padding / empty slots
+                if (!(hi == 0x00 && lo == 0x00) && !(hi == 0xFF && lo == 0xFF)) {
+                    val code = decodeDtcCode(hi, lo)
+                    if (seenCodes.add(code)) {
+                        entries.add(
+                            DtcEntry(
+                                code = code,
+                                description = DtcDictionary.describe(code),
+                                isPending = isPending,
+                                ecu = ecu,
+                            )
+                        )
+                    }
+                }
+                pairIdx++
+                byteIdx += 2
+            }
         }
         return entries
     }
 
-    /** Parses UDS ReadDTCInformation `19 02` (`59 02 <availMask> [<DTC hi> <mid> <lo> <status>]...`). */
+    /**
+     * Parses UDS ReadDTCInformation `19 02 09` (`59 02 <availMask> [<DTC hi> <mid> <ftb> <status>]...`).
+     * Filters out zero/FF padding and inactive records that don't have testFailed (0x01) or confirmed (0x08).
+     */
     fun parseUdsDtcs(rawResponse: String, ecu: EcuTarget): DiagnosticResult<List<DtcEntry>> {
         if (isElmError(rawResponse)) {
             return DiagnosticResult.Failure(elmErrorMessage(rawResponse), rawResponse.trim())
         }
-        val payload = extractPayloadHex(rawResponse)
-        parseNegativeResponse(payload)?.let { (nrc, msg) ->
-            return DiagnosticResult.Failure(msg, payload, nrc)
-        }
-        val idx = payload.indexOf("5902")
-        if (idx < 0) {
+        val messages = splitResponseMessages(rawResponse)
+        val positiveMsg = messages.firstOrNull { it.startsWith("5902") }
+        if (positiveMsg == null) {
+            val payload = extractPayloadHex(rawResponse)
+            parseNegativeResponse(payload)?.let { (nrc, msg) ->
+                return DiagnosticResult.Failure(msg, payload, nrc)
+            }
             return DiagnosticResult.Failure("Unexpected UDS DTC response", payload)
         }
-        val rest = payload.substring(idx + 4)
-        if (rest.length <= 2) return DiagnosticResult.Success(emptyList(), payload)
 
+        val rest = positiveMsg.substring(4)
+        // Only "59 02 <availabilityMask>" with no DTC records
+        if (rest.length <= 2) return DiagnosticResult.Success(emptyList(), positiveMsg)
+
+        // Skip status availability mask byte
         val recordHex = rest.substring(2)
         val entries = mutableListOf<DtcEntry>()
+        val seenCodes = mutableSetOf<String>()
         var i = 0
         while (i + 8 <= recordHex.length) {
             val hi = recordHex.substring(i, i + 2).toIntOrNull(16) ?: break
@@ -279,20 +349,28 @@ object UdsParser {
             val ftb = recordHex.substring(i + 4, i + 6)
             val status = recordHex.substring(i + 6, i + 8)
             val statusInt = status.toIntOrNull(16) ?: 0
+            i += 8
+
+            // Skip empty / padding records
+            if ((hi == 0x00 && lo == 0x00) || (hi == 0xFF && lo == 0xFF)) continue
+            // Match requested mask 0x09 (testFailed = 0x01 | confirmedDTC = 0x08)
+            if ((statusInt and 0x09) == 0) continue
+
             val code = decodeDtcCode(hi, lo)
             val displayCode = if (ftb == "00") code else "$code-$ftb"
-            entries.add(
-                DtcEntry(
-                    code = displayCode,
-                    description = DtcDictionary.describe(code),
-                    isPending = (statusInt and 0x04) != 0 && (statusInt and 0x08) == 0,
-                    ecu = ecu,
-                    rawStatusHex = status,
+            if (seenCodes.add(displayCode)) {
+                entries.add(
+                    DtcEntry(
+                        code = displayCode,
+                        description = DtcDictionary.describe(code),
+                        isPending = (statusInt and 0x08) == 0 && (statusInt and 0x04) != 0,
+                        ecu = ecu,
+                        rawStatusHex = status,
+                    )
                 )
-            )
-            i += 8
+            }
         }
-        return DiagnosticResult.Success(entries, payload)
+        return DiagnosticResult.Success(entries, positiveMsg)
     }
 
     fun decodeDtcCode(hi: Int, lo: Int): String {

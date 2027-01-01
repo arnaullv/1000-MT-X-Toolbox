@@ -1,8 +1,10 @@
 package com.example.ui
 
 import android.app.Application
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.bluetooth.Elm327BluetoothClient
 import com.example.data.ProtocolPreferencesRepository
 import com.example.protocol.ConnectionState
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,7 +65,15 @@ data class MainUiState(
     val isBusyIdentify: Boolean = false,
     val protocolProfile: MtxProtocolProfile = MtxProtocolProfile(),
     val consoleLogs: List<ConsoleLogEntry> = emptyList(),
-)
+    val loggingEnabled: Boolean = true,
+    val logFileSizeBytes: Long = 0L,
+    val customGithubUrl: String = "",
+) {
+    val resolvedGithubRepoUrl: String
+        get() = BuildConfig.GITHUB_REPO_URL
+            .ifBlank { MtxProtocolSpec.APP_GITHUB_REPO_URL }
+            .ifBlank { customGithubUrl }
+}
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -73,11 +84,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
-    private val btClient = Elm327BluetoothClient(application) { direction, text ->
-        appendLog(direction, text)
-    }
+    @Volatile
+    private var isLoggingEnabled: Boolean = true
+    @Volatile
+    private var userInitiatedDisconnect: Boolean = false
+    private var lastLiveSummaryLogMs: Long = 0L
+
+    private val btClient = Elm327BluetoothClient(
+        context = application,
+        onLog = { direction, text -> appendLog(direction, text) },
+        shouldLog = { isLoggingEnabled },
+    )
 
     private var pollingJob: Job? = null
+    private var connectJob: Job? = null
+    private var reconnectJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -90,20 +111,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(lastAdapter = last) }
             }
         }
+        viewModelScope.launch {
+            prefsRepo.loggingEnabledFlow.collect { enabled ->
+                isLoggingEnabled = enabled
+                _uiState.update { it.copy(loggingEnabled = enabled, logFileSizeBytes = currentLogSize()) }
+            }
+        }
+        viewModelScope.launch {
+            prefsRepo.appGithubUrlFlow.collect { url ->
+                _uiState.update { it.copy(customGithubUrl = url) }
+            }
+        }
         refreshBluetoothState()
+        _uiState.update { it.copy(logFileSizeBytes = currentLogSize()) }
+        appendLog(
+            LogDirection.INFO,
+            "[APP] Started v${BuildConfig.VERSION_NAME} • Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) • ${Build.MANUFACTURER} ${Build.MODEL}",
+        )
     }
 
     fun selectTab(tab: AppTab) {
+        val prevTab = _uiState.value.selectedTab
+        val wasSettings = _uiState.value.showSettingsScreen
         _uiState.update { it.copy(selectedTab = tab, showSettingsScreen = false) }
+        if (prevTab != tab || wasSettings) {
+            appendLog(LogDirection.INFO, "[NAV] Tab → ${tab.name}")
+        }
+        if (tab == AppTab.FAULTS || tab == AppTab.SERVICE || tab == AppTab.TOOLS) {
+            stopLivePolling(reconnectIfDisconnected = false, reason = "Switched to ${tab.name}")
+            reconnectIfDisconnected("Switched to ${tab.name}")
+        }
     }
 
     fun openSettings(open: Boolean) {
-        _uiState.update { it.copy(showSettingsScreen = open) }
+        _uiState.update { it.copy(showSettingsScreen = open, logFileSizeBytes = currentLogSize()) }
+        appendLog(LogDirection.INFO, if (open) "[NAV] Screen → ABOUT" else "[NAV] Screen → ${_uiState.value.selectedTab.name}")
     }
 
     fun openAdapterSheet(open: Boolean) {
         refreshBluetoothState()
         _uiState.update { it.copy(showAdapterSheet = open) }
+        appendLog(LogDirection.INFO, if (open) "[UI] Opened adapter picker" else "[UI] Closed adapter picker")
     }
 
     fun requiredBtPermissions(): Array<String> = btClient.requiredRuntimePermissions()
@@ -119,16 +167,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pairedAdapters = paired,
             )
         }
+        appendLog(LogDirection.INFO, "[BT] State refresh: perms=$perms, enabled=$enabled, paired=${paired.size}")
     }
 
-    fun connectToAdapter(adapter: PairedAdapter) {
+    fun connectToAdapter(adapter: PairedAdapter, isAutoReconnect: Boolean = false) {
+        userInitiatedDisconnect = false
+        reconnectJob?.cancel()
+        reconnectJob = null
+        connectJob?.cancel()
+
+        val actionLabel = if (isAutoReconnect) "Auto-reconnecting" else "Connecting"
+        appendLog(LogDirection.INFO, "[BT] $actionLabel to '${adapter.name}' (${adapter.address})")
+
         _uiState.update {
             it.copy(
                 showAdapterSheet = false,
                 connectionState = ConnectionState.Connecting(adapter.name),
             )
         }
-        viewModelScope.launch {
+        connectJob = viewModelScope.launch {
             val result = btClient.connect(
                 address = adapter.address,
                 displayName = adapter.name,
@@ -147,8 +204,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun reconnectIfDisconnected(reason: String, delayMs: Long = 0L) {
+        val state = _uiState.value
+        val alreadyConnected = state.connectionState is ConnectionState.Connected && btClient.isConnected()
+        if (alreadyConnected) return
+        if (userInitiatedDisconnect) {
+            appendLog(LogDirection.INFO, "[BT] Skip reconnect ($reason): disconnected by user")
+            return
+        }
+        if (state.connectionState is ConnectionState.Connecting || connectJob?.isActive == true || reconnectJob?.isActive == true) {
+            return
+        }
+        val last = state.lastAdapter
+        if (last == null) {
+            appendLog(LogDirection.INFO, "[BT] Skip reconnect ($reason): no saved adapter")
+            return
+        }
+        if (!btClient.hasRequiredPermissions() || !btClient.isBluetoothEnabled()) {
+            appendLog(LogDirection.INFO, "[BT] Skip reconnect ($reason): Bluetooth off or missing permission")
+            return
+        }
+        val (name, address) = last
+        reconnectJob = viewModelScope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            if (userInitiatedDisconnect) return@launch
+            if (_uiState.value.connectionState is ConnectionState.Connected && btClient.isConnected()) return@launch
+            appendLog(LogDirection.INFO, "[BT] Triggering reconnect ($reason) → $name")
+            connectToAdapter(PairedAdapter(name = name, address = address, isLikelyObd = true), isAutoReconnect = true)
+        }
+    }
+
+    private fun handleLinkDrop(context: String, error: Throwable) {
+        appendLog(LogDirection.ERROR, "[BT] Link lost during $context: ${error.message ?: error.javaClass.simpleName}")
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Link drop during $context")
+        viewModelScope.launch {
+            btClient.disconnect()
+            _uiState.update {
+                it.copy(
+                    connectionState = ConnectionState.Error("Connection lost during $context. Reconnecting…"),
+                    isLivePolling = false,
+                )
+            }
+            reconnectIfDisconnected("Link drop during $context", delayMs = 1200L)
+        }
+    }
+
     fun disconnect() {
-        stopLivePolling()
+        userInitiatedDisconnect = true
+        reconnectJob?.cancel()
+        reconnectJob = null
+        connectJob?.cancel()
+        connectJob = null
+        appendLog(LogDirection.INFO, "[BT] Manual disconnect requested")
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Manual disconnect")
         viewModelScope.launch {
             btClient.disconnect()
             _uiState.update {
@@ -161,12 +269,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleLivePolling() {
-        if (_uiState.value.isLivePolling) stopLivePolling() else startLivePolling()
+        if (_uiState.value.isLivePolling) {
+            stopLivePolling(reconnectIfDisconnected = true, reason = "Paused by user")
+        } else {
+            startLivePolling()
+        }
     }
 
     private fun startLivePolling() {
-        if (_uiState.value.connectionState !is ConnectionState.Connected) return
+        if (_uiState.value.connectionState !is ConnectionState.Connected || !btClient.isConnected()) {
+            appendLog(LogDirection.INFO, "[LIVE] Cannot start live polling — attempting reconnect")
+            reconnectIfDisconnected("Start live requested")
+            return
+        }
         if (pollingJob?.isActive == true) return
+        lastLiveSummaryLogMs = 0L
+        appendLog(LogDirection.INFO, "[LIVE] Started live telemetry polling")
         _uiState.update { it.copy(isLivePolling = true) }
 
         pollingJob = viewModelScope.launch {
@@ -266,12 +384,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             },
                         )
                     }
-                } catch (e: Exception) {
-                    appendLog(LogDirection.ERROR, "Live poll stopped: ${e.message ?: "Link error"}")
-                    stopLivePolling()
-                    _uiState.update {
-                        it.copy(connectionState = ConnectionState.Error("Connection lost while streaming telemetry."))
+                    val now = System.currentTimeMillis()
+                    if (now - lastLiveSummaryLogMs >= 10_000L) {
+                        lastLiveSummaryLogMs = now
+                        appendLog(
+                            LogDirection.INFO,
+                            "[LIVE] rpm=${rpm ?: "-"} spd=${speed ?: "-"} gear=${gearStr ?: "-"} batt=${ecuVolt ?: "-"}V cool=${coolant ?: "-"}C clutch=$clutchPos stand=$standPos",
+                        )
                     }
+                } catch (e: Exception) {
+                    handleLinkDrop("live telemetry", e)
                     break
                 }
                 delay(180)
@@ -279,10 +401,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun stopLivePolling() {
+    private fun stopLivePolling(reconnectIfDisconnected: Boolean = true, reason: String = "Stopped") {
+        val wasPolling = pollingJob?.isActive == true || _uiState.value.isLivePolling
         pollingJob?.cancel()
         pollingJob = null
         _uiState.update { it.copy(isLivePolling = false) }
+        if (wasPolling) {
+            appendLog(LogDirection.INFO, "[LIVE] Stopped live polling ($reason)")
+        }
+        if (reconnectIfDisconnected && wasPolling) {
+            reconnectIfDisconnected("Live stopped: $reason")
+        }
     }
 
     /** Performs exact UDS SID 27 Level-1 seed-key unlock using verified GenerateKeyEx algorithm. */
@@ -313,16 +442,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectDtcEcu(ecu: EcuTarget) {
         _uiState.update { it.copy(selectedDtcEcu = ecu) }
+        appendLog(LogDirection.INFO, "[DTC] Selected ECU → ${ecu.label}")
     }
 
     fun readDtcs() {
         if (_uiState.value.connectionState !is ConnectionState.Connected) {
-            _uiState.update { it.copy(dtcMessage = "Connect an adapter first.", dtcIsError = true) }
+            appendLog(LogDirection.INFO, "[DTC] Read blocked — not connected")
+            reconnectIfDisconnected("Read DTCs requested")
+            _uiState.update { it.copy(dtcMessage = "Adapter disconnected — reconnecting…", dtcIsError = true) }
             return
         }
-        stopLivePolling()
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Read DTCs")
         val target = _uiState.value.selectedDtcEcu
         val profile = _uiState.value.protocolProfile
+        appendLog(LogDirection.INFO, "[DTC] Reading codes from ${target.label}")
 
         _uiState.update { it.copy(isBusyDtc = true, dtcMessage = null) }
         viewModelScope.launch {
@@ -331,14 +464,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 var errorText: String? = null
 
                 if (target == EcuTarget.ENGINE) {
-                    btClient.resetToStandardObdHeader()
-                    val activeRaw = btClient.sendCommand(MtxProtocolSpec.MODE_READ_DTC, 2200)
+                    val activeRaw = btClient.sendWithTargetHeader(
+                        profile.engineTxId,
+                        profile.engineRxId,
+                        MtxProtocolSpec.MODE_READ_DTC,
+                        2200,
+                    )
                     if (UdsParser.isElmError(activeRaw)) {
                         errorText = UdsParser.elmErrorMessage(activeRaw)
                     } else {
                         results.addAll(UdsParser.parseObdDtcs(activeRaw, isPending = false, ecu = target))
                     }
-                    val pendingRaw = btClient.sendCommand(MtxProtocolSpec.MODE_READ_PENDING_DTC, 2200)
+                    val pendingRaw = btClient.sendWithTargetHeader(
+                        profile.engineTxId,
+                        profile.engineRxId,
+                        MtxProtocolSpec.MODE_READ_PENDING_DTC,
+                        2200,
+                    )
                     if (!UdsParser.isElmError(pendingRaw)) {
                         UdsParser.parseObdDtcs(pendingRaw, isPending = true, ecu = target).forEach { p ->
                             if (results.none { it.code == p.code }) results.add(p)
@@ -357,6 +499,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
+                if (errorText != null) {
+                    appendLog(LogDirection.ERROR, "[DTC] ${target.label} read error: $errorText")
+                } else {
+                    val summary = if (results.isEmpty()) "0 codes" else results.joinToString(",") { "${it.code}(p=${it.isPending},s=${it.rawStatusHex ?: "-"})" }
+                    appendLog(LogDirection.INFO, "[DTC] ${target.label} result: $summary")
+                }
+
                 _uiState.update {
                     it.copy(
                         isBusyDtc = false,
@@ -366,7 +515,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         dtcIsError = errorText != null,
                     )
                 }
+            } catch (e: IOException) {
+                _uiState.update {
+                    it.copy(isBusyDtc = false, dtcMessage = "Connection lost while reading codes. Reconnecting…", dtcIsError = true)
+                }
+                handleLinkDrop("read DTCs", e)
             } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[DTC] Read failed: ${e.message}")
                 _uiState.update {
                     it.copy(isBusyDtc = false, dtcMessage = "Failed to read codes: ${e.message}", dtcIsError = true)
                 }
@@ -375,17 +530,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearDtcs() {
-        if (_uiState.value.connectionState !is ConnectionState.Connected) return
-        stopLivePolling()
+        if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            appendLog(LogDirection.INFO, "[DTC] Clear blocked — not connected")
+            reconnectIfDisconnected("Clear DTCs requested")
+            return
+        }
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Clear DTCs")
         val target = _uiState.value.selectedDtcEcu
         val profile = _uiState.value.protocolProfile
+        appendLog(LogDirection.INFO, "[DTC] Clearing codes on ${target.label}")
         _uiState.update { it.copy(isBusyDtc = true, dtcMessage = null) }
 
         viewModelScope.launch {
             try {
                 val raw = if (target == EcuTarget.ENGINE) {
-                    btClient.resetToStandardObdHeader()
-                    btClient.sendCommand(MtxProtocolSpec.MODE_CLEAR_DTC, 2500)
+                    btClient.sendWithTargetHeader(
+                        profile.engineTxId,
+                        profile.engineRxId,
+                        MtxProtocolSpec.MODE_CLEAR_DTC,
+                        2500,
+                    )
                 } else {
                     btClient.sendWithTargetHeader(
                         profile.txHeaderFor(target),
@@ -397,6 +561,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val payload = UdsParser.extractPayloadHex(raw)
                 val nrc = UdsParser.parseNegativeResponse(payload)
                 val isErr = UdsParser.isElmError(raw) || nrc != null
+                appendLog(
+                    if (isErr) LogDirection.ERROR else LogDirection.INFO,
+                    "[DTC] Clear ${target.label}: ${if (isErr) nrc?.second ?: raw else "OK"}",
+                )
 
                 _uiState.update {
                     it.copy(
@@ -411,7 +579,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         dtcIsError = isErr,
                     )
                 }
+            } catch (e: IOException) {
+                _uiState.update {
+                    it.copy(isBusyDtc = false, dtcMessage = "Connection lost while clearing codes. Reconnecting…", dtcIsError = true)
+                }
+                handleLinkDrop("clear DTCs", e)
             } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[DTC] Clear failed: ${e.message}")
                 _uiState.update {
                     it.copy(isBusyDtc = false, dtcMessage = "Failed to clear codes: ${e.message}", dtcIsError = true)
                 }
@@ -421,18 +595,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun readServiceStatus() {
         if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            appendLog(LogDirection.INFO, "[SERVICE] Read blocked — not connected")
+            reconnectIfDisconnected("Read service status requested")
             _uiState.update {
                 it.copy(
                     serviceStatus = it.serviceStatus.copy(
-                        lastActionMessage = "Connect an adapter to read F205 / F206 from Dash (714).",
+                        lastActionMessage = "Adapter disconnected — reconnecting…",
                         lastActionIsError = true,
                     ),
                 )
             }
             return
         }
-        stopLivePolling()
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Read service status")
         val profile = _uiState.value.protocolProfile
+        appendLog(LogDirection.INFO, "[SERVICE] Reading F205/F206 from Dash (${profile.dashboardTxId})")
         _uiState.update { it.copy(isBusyService = true) }
 
         viewModelScope.launch {
@@ -457,6 +634,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     (countRes as? DiagnosticResult.Failure)?.let { "${profile.serviceCountDid}: ${it.message}" },
                     (remRes as? DiagnosticResult.Failure)?.let { "${profile.serviceRemainingDid}: ${it.message}" },
                 )
+                appendLog(
+                    if (errors.isNotEmpty()) LogDirection.ERROR else LogDirection.INFO,
+                    "[SERVICE] Read result: F205=$countVal, F206=$remVal km${if (errors.isNotEmpty()) " errors=${errors.joinToString("; ")}" else ""}",
+                )
 
                 _uiState.update {
                     it.copy(
@@ -470,7 +651,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                     )
                 }
+            } catch (e: IOException) {
+                _uiState.update {
+                    it.copy(
+                        isBusyService = false,
+                        serviceStatus = it.serviceStatus.copy(
+                            lastActionMessage = "Connection lost while reading service status. Reconnecting…",
+                            lastActionIsError = true,
+                        ),
+                    )
+                }
+                handleLinkDrop("read service status", e)
             } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[SERVICE] Read failed: ${e.message}")
                 _uiState.update {
                     it.copy(
                         isBusyService = false,
@@ -486,9 +679,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Confirmed sequence: 1003 → 2701/2702 (DASH_KEY_CONST) → 2EF206<km> → read back 22F206 */
     fun writeCustomServiceKm(km: Int) {
-        if (_uiState.value.connectionState !is ConnectionState.Connected) return
-        stopLivePolling()
+        if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            appendLog(LogDirection.INFO, "[SERVICE] Write custom km ($km) blocked — not connected")
+            reconnectIfDisconnected("Write service km requested")
+            return
+        }
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Write custom service km")
         val profile = _uiState.value.protocolProfile
+        appendLog(LogDirection.INFO, "[SERVICE] Writing custom service interval: $km km")
         _uiState.update { it.copy(isBusyService = true) }
 
         viewModelScope.launch {
@@ -534,6 +732,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val nrc = UdsParser.parseNegativeResponse(payload)
                 val expectedPos = "6E${profile.serviceRemainingDid.uppercase()}"
                 val ok = !UdsParser.isElmError(raw) && nrc == null && payload.contains(expectedPos)
+                appendLog(
+                    if (ok) LogDirection.INFO else LogDirection.ERROR,
+                    "[SERVICE] Write F206=$km result: ok=$ok, payload=$payload${nrc?.let { " (${it.second})" }.orEmpty()}",
+                )
 
                 // Read back to verify write
                 val readBack = if (ok) {
@@ -561,7 +763,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                     )
                 }
+            } catch (e: IOException) {
+                _uiState.update {
+                    it.copy(
+                        isBusyService = false,
+                        serviceStatus = it.serviceStatus.copy(lastActionMessage = "Connection lost during write. Reconnecting…", lastActionIsError = true),
+                    )
+                }
+                handleLinkDrop("write service km", e)
             } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[SERVICE] Write failed: ${e.message}")
                 _uiState.update {
                     it.copy(
                         isBusyService = false,
@@ -574,9 +785,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Confirmed real-bike sequence: 1003 → 2701/2702 (DASH_KEY_CONST) → 2EF20001 → read back F205 & F206 */
     fun resetServiceDefault5000() {
-        if (_uiState.value.connectionState !is ConnectionState.Connected) return
-        stopLivePolling()
+        if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            appendLog(LogDirection.INFO, "[SERVICE] Default F200 reset blocked — not connected")
+            reconnectIfDisconnected("Default service reset requested")
+            return
+        }
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Default service reset")
         val profile = _uiState.value.protocolProfile
+        appendLog(LogDirection.INFO, "[SERVICE] Running default F200 (5000 km) reset")
         _uiState.update { it.copy(isBusyService = true) }
 
         viewModelScope.launch {
@@ -621,6 +837,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val payload = UdsParser.extractPayloadHex(raw)
                 val nrc = UdsParser.parseNegativeResponse(payload)
                 val ok = !UdsParser.isElmError(raw) && nrc == null && payload.contains("6EF200")
+                appendLog(
+                    if (ok) LogDirection.INFO else LogDirection.ERROR,
+                    "[SERVICE] Default F200 reset result: ok=$ok, payload=$payload${nrc?.let { " (${it.second})" }.orEmpty()}",
+                )
 
                 var newCount = _uiState.value.serviceStatus.serviceCount
                 var newKm = _uiState.value.serviceStatus.kmRemaining
@@ -635,6 +855,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     (rbCount as? DiagnosticResult.Success)?.let { UdsParser.parseUnsignedInt(it.data)?.let { v -> newCount = v } }
                     (rbKm as? DiagnosticResult.Success)?.let { UdsParser.parseUnsignedInt(it.data)?.let { v -> newKm = v } }
+                    appendLog(LogDirection.INFO, "[SERVICE] Readback after F200: F205=$newCount, F206=$newKm km")
                 }
 
                 _uiState.update {
@@ -653,7 +874,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                     )
                 }
+            } catch (e: IOException) {
+                _uiState.update {
+                    it.copy(
+                        isBusyService = false,
+                        serviceStatus = it.serviceStatus.copy(lastActionMessage = "Connection lost during default reset. Reconnecting…", lastActionIsError = true),
+                    )
+                }
+                handleLinkDrop("default service reset", e)
             } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[SERVICE] Default reset failed: ${e.message}")
                 _uiState.update {
                     it.copy(
                         isBusyService = false,
@@ -667,18 +897,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Confirmed TPMS read on Dash (714/794): `22 08 02` (8 bytes: front + rear) and `22 06 00`. */
     fun readTpmsSensorIds() {
         if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            appendLog(LogDirection.INFO, "[TPMS] Read blocked — not connected")
+            reconnectIfDisconnected("Read TPMS requested")
             _uiState.update {
                 it.copy(
                     tpmsReading = it.tpmsReading.copy(
-                        lastMessage = "Connect an adapter first. OBDLink LX (STN) recommended for multi-frame TPMS replies.",
+                        lastMessage = "Adapter disconnected — reconnecting…",
                         lastIsError = true,
                     ),
                 )
             }
             return
         }
-        stopLivePolling()
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Read TPMS IDs")
         val profile = _uiState.value.protocolProfile
+        appendLog(LogDirection.INFO, "[TPMS] Reading sensor IDs (0802) & status (0600)")
         _uiState.update { it.copy(isBusyTpms = true) }
 
         viewModelScope.launch {
@@ -699,6 +932,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val statusBytes = (UdsParser.parseDidBytes(statusRaw, profile.tpmsStatusDid) as? DiagnosticResult.Success)?.data
                 val statusHex = statusBytes?.joinToString("") { "%02X".format(it) }
 
+                appendLog(
+                    if (ids != null) LogDirection.INFO else LogDirection.ERROR,
+                    "[TPMS] Result: front=${ids?.first ?: "-"}, rear=${ids?.second ?: "-"}, status=${statusHex ?: "-"}",
+                )
+
                 _uiState.update {
                     it.copy(
                         isBusyTpms = false,
@@ -715,7 +953,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                     )
                 }
+            } catch (e: IOException) {
+                _uiState.update {
+                    it.copy(
+                        isBusyTpms = false,
+                        tpmsReading = it.tpmsReading.copy(lastMessage = "Connection lost during TPMS read. Reconnecting…", lastIsError = true),
+                    )
+                }
+                handleLinkDrop("TPMS read", e)
             } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[TPMS] Read failed: ${e.message}")
                 _uiState.update {
                     it.copy(
                         isBusyTpms = false,
@@ -733,15 +980,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun runTpmsLearnRoutine(isFront: Boolean) {
         if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            appendLog(LogDirection.INFO, "[TPMS] Learn blocked — not connected")
+            reconnectIfDisconnected("TPMS learn requested")
             _uiState.update {
-                it.copy(tpmsReading = it.tpmsReading.copy(lastMessage = "Connect an OBDLink LX adapter first.", lastIsError = true))
+                it.copy(tpmsReading = it.tpmsReading.copy(lastMessage = "Adapter disconnected — reconnecting…", lastIsError = true))
             }
             return
         }
-        stopLivePolling()
+        stopLivePolling(reconnectIfDisconnected = false, reason = "TPMS learn")
         val profile = _uiState.value.protocolProfile
         val rid = if (isFront) profile.tpmsFrontLearnRid else profile.tpmsRearLearnRid
         val wheelName = if (isFront) "Front" else "Rear"
+        appendLog(LogDirection.INFO, "[TPMS] Starting $wheelName learn routine (RID $rid)")
 
         _uiState.update {
             it.copy(
@@ -822,6 +1072,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     0 -> "$wheelName TPMS learn timed out while still in progress (status 00)." to true
                     else -> "$wheelName TPMS learn finished with unknown status." to true
                 }
+                appendLog(if (isErr) LogDirection.ERROR else LogDirection.INFO, "[TPMS] $msg")
                 _uiState.update {
                     it.copy(
                         isBusyTpms = false,
@@ -833,7 +1084,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                     )
                 }
+            } catch (e: IOException) {
+                _uiState.update {
+                    it.copy(
+                        isBusyTpms = false,
+                        tpmsReading = it.tpmsReading.copy(lastMessage = "Connection lost during TPMS learn. Reconnecting…", lastIsError = true),
+                    )
+                }
+                handleLinkDrop("TPMS learn", e)
             } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[TPMS] Learn error: ${e.message}")
                 _uiState.update {
                     it.copy(
                         isBusyTpms = false,
@@ -846,8 +1106,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Confirmed read-only ECU bus sweep (`22 CF 00`) across all 6 CF900-2H modules. */
     fun identifyModules() {
-        if (_uiState.value.connectionState !is ConnectionState.Connected) return
-        stopLivePolling()
+        if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            appendLog(LogDirection.INFO, "[MODULES] Scan blocked — not connected")
+            reconnectIfDisconnected("Module identify requested")
+            return
+        }
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Module scan")
         val profile = _uiState.value.protocolProfile
         val targets = listOf(
             EcuTarget.DASHBOARD,
@@ -857,6 +1121,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             EcuTarget.TBOX,
             EcuTarget.IMU,
         )
+        appendLog(LogDirection.INFO, "[MODULES] Starting 6-module identify sweep (22 CF 00)")
         _uiState.update { it.copy(isBusyIdentify = true, moduleScanResults = emptyList()) }
 
         viewModelScope.launch {
@@ -876,9 +1141,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         else -> false to "No reply"
                     }
                     found.add(ModuleIdentifyResult(ecu, tx, rx, present, status))
+                    appendLog(LogDirection.INFO, "[MODULES] ${ecu.label} ($tx/$rx): $status")
                 }
+            } catch (e: IOException) {
+                _uiState.update { it.copy(isBusyIdentify = false, moduleScanResults = found) }
+                handleLinkDrop("module scan", e)
+                return@launch
             } catch (e: Exception) {
-                appendLog(LogDirection.ERROR, "Module scan stopped: ${e.message}")
+                appendLog(LogDirection.ERROR, "[MODULES] Scan stopped: ${e.message}")
             }
             _uiState.update { it.copy(isBusyIdentify = false, moduleScanResults = found) }
         }
@@ -902,13 +1172,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearConsoleLog() {
-        _uiState.update { it.copy(consoleLogs = emptyList()) }
+        try {
+            if (logFile.exists()) logFile.writeText("")
+        } catch (_: Exception) {
+        }
+        _uiState.update { it.copy(consoleLogs = emptyList(), logFileSizeBytes = 0L) }
+    }
+
+    fun setLoggingEnabled(enabled: Boolean) {
+        if (!enabled) {
+            appendLog(LogDirection.INFO, "[LOG] Log collection disabled by user")
+        }
+        isLoggingEnabled = enabled
+        _uiState.update { it.copy(loggingEnabled = enabled, logFileSizeBytes = currentLogSize()) }
+        viewModelScope.launch {
+            prefsRepo.setLoggingEnabled(enabled)
+        }
+        if (enabled) {
+            appendLog(LogDirection.INFO, "[LOG] Log collection enabled by user")
+        }
+    }
+
+    fun saveAppGithubUrl(url: String) {
+        val trimmed = url.trim()
+        _uiState.update { it.copy(customGithubUrl = trimmed) }
+        viewModelScope.launch {
+            prefsRepo.saveAppGithubUrl(trimmed)
+        }
+        appendLog(LogDirection.INFO, "[APP] Updated GitHub repository URL: ${trimmed.ifBlank { "(cleared)" }}")
     }
 
     fun saveProtocolProfile(profile: MtxProtocolProfile) {
         viewModelScope.launch {
             prefsRepo.saveProfile(profile)
-            appendLog(LogDirection.INFO, "Saved protocol profile settings.")
+            appendLog(LogDirection.INFO, "[APP] Saved protocol profile settings.")
         }
     }
 
@@ -917,10 +1214,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val logFile: File by lazy {
-        File(getApplication<Application>().filesDir, "mtx_bt_log.txt")
+        File(getApplication<Application>().filesDir, "mtx_app_log.txt")
+    }
+
+    private fun currentLogSize(): Long {
+        return try {
+            if (logFile.exists()) logFile.length() else 0L
+        } catch (_: Exception) {
+            0L
+        }
     }
 
     private fun appendLog(direction: LogDirection, text: String) {
+        if (!isLoggingEnabled) return
         val ts = timeFormat.format(Date())
         val entry = ConsoleLogEntry(
             id = logSeq.getAndIncrement(),
@@ -928,34 +1234,83 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             direction = direction,
             text = text,
         )
+        var sizeNow = 0L
         try {
-            if (logFile.exists() && logFile.length() > 128 * 1024) {
-                logFile.writeText("")
+            val maxBytes = 512L * 1024L
+            if (logFile.exists() && logFile.length() > maxBytes) {
+                val bytes = logFile.readBytes()
+                val keepFrom = (bytes.size / 2).coerceAtLeast(0)
+                val trimmed = bytes.copyOfRange(keepFrom, bytes.size)
+                logFile.writeBytes(trimmed)
             }
             logFile.appendText("[$ts] ${direction.name}: $text\n")
+            sizeNow = logFile.length()
         } catch (_: Exception) {
         }
         _uiState.update { state ->
-            state.copy(consoleLogs = (state.consoleLogs + entry).takeLast(160))
+            state.copy(
+                consoleLogs = (state.consoleLogs + entry).takeLast(300),
+                logFileSizeBytes = if (sizeNow > 0L) sizeNow else state.logFileSizeBytes,
+            )
         }
     }
 
-    fun buildShareableLog(): String {
-        val inMemory = _uiState.value.consoleLogs
-        val text = if (inMemory.isNotEmpty()) {
-            inMemory.joinToString("\n") { "[${it.timestamp}] ${it.direction.name}: ${it.text}" }
-        } else {
-            try {
-                if (logFile.exists()) logFile.readText() else ""
-            } catch (_: Exception) {
-                ""
-            }
+    private fun buildLogHeader(): String {
+        val state = _uiState.value
+        val conn = when (val c = state.connectionState) {
+            is ConnectionState.Connected -> "Connected (${c.deviceName} / ${c.adapterId})"
+            is ConnectionState.Connecting -> "Connecting (${c.deviceName})"
+            is ConnectionState.Error -> "Error (${c.message})"
+            ConnectionState.Disconnected -> "Disconnected"
         }
-        return text.ifBlank { "No Bluetooth connection log entries recorded yet." }
+        return buildString {
+            appendLine("=== 1000 MT-X Toolbox App Log ===")
+            appendLine("App Version: ${BuildConfig.VERSION_NAME}")
+            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})")
+            appendLine("Log Collection Enabled: ${state.loggingEnabled}")
+            appendLine("Current Screen: ${if (state.showSettingsScreen) "ABOUT" else state.selectedTab.name}")
+            appendLine("Connection: $conn")
+            appendLine("Saved Adapter: ${state.lastAdapter?.let { "${it.first} (${it.second})" } ?: "none"}")
+            appendLine("Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
+            appendLine("=================================")
+        }
+    }
+
+    fun prepareShareableLogFile(): File? {
+        return try {
+            val dir = File(getApplication<Application>().cacheDir, "logs")
+            if (!dir.exists()) dir.mkdirs()
+            val outFile = File(dir, "1000mtx_toolbox_log.txt")
+            val body = buildShareableLogBody()
+            outFile.writeText(buildLogHeader() + "\n" + body)
+            outFile
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun buildShareableLogBody(): String {
+        val fromFile = try {
+            if (logFile.exists()) logFile.readText() else ""
+        } catch (_: Exception) {
+            ""
+        }
+        if (fromFile.isNotBlank()) return fromFile
+        val inMemory = _uiState.value.consoleLogs
+        if (inMemory.isNotEmpty()) {
+            return inMemory.joinToString("\n") { "[${it.timestamp}] ${it.direction.name}: ${it.text}" }
+        }
+        return "No log entries recorded yet."
+    }
+
+    fun buildShareableLog(): String {
+        return buildLogHeader() + "\n" + buildShareableLogBody()
     }
 
     override fun onCleared() {
         pollingJob?.cancel()
+        reconnectJob?.cancel()
+        connectJob?.cancel()
         super.onCleared()
     }
 }

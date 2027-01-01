@@ -98,4 +98,66 @@ class UdsParserTest {
         assertEquals("C0031", entries[0].code)
         assertNotNull(entries[0].description)
     }
+
+    @Test
+    fun avoidsPhantomObdDtcsOnNoFaultMultiEcuAndPaddedReplies() {
+        // Regression: broadcast 7DF caused multiple ECUs to reply "43 00" / "47 00",
+        // which previously merged into phantom C0300 / C0700.
+        assertTrue(UdsParser.parseObdDtcs("43 00\n43 00", isPending = false, ecu = EcuTarget.ENGINE).isEmpty())
+        assertTrue(UdsParser.parseObdDtcs("47 00\r47 00", isPending = true, ecu = EcuTarget.ENGINE).isEmpty())
+        assertTrue(UdsParser.parseObdDtcs("43 00 00 00", isPending = false, ecu = EcuTarget.ENGINE).isEmpty())
+        assertTrue(UdsParser.parseObdDtcs("43 00 00 00 00 00", isPending = false, ecu = EcuTarget.ENGINE).isEmpty())
+        assertTrue(UdsParser.parseObdDtcs("7F 03 11", isPending = false, ecu = EcuTarget.ENGINE).isEmpty())
+
+        // Real single-ECU Mode 03 reply with trailing zero padding
+        val singlePadded = UdsParser.parseObdDtcs("43 01 01 18 00 00", isPending = false, ecu = EcuTarget.ENGINE)
+        assertEquals(1, singlePadded.size)
+        assertEquals("P0118", singlePadded[0].code)
+
+        // Multi-frame ISO-TP Mode 03 reply with length line and zero padding
+        val multiFrame = """
+            00A
+            0: 43 02 01 18 05 20
+            1: 00 00 00 00 00 00
+        """.trimIndent()
+        val parsedMulti = UdsParser.parseObdDtcs(multiFrame, isPending = false, ecu = EcuTarget.ENGINE)
+        assertEquals(2, parsedMulti.size)
+        assertEquals("P0118", parsedMulti[0].code)
+        assertEquals("P0520", parsedMulti[1].code)
+    }
+
+    @Test
+    fun filtersUdsPaddingAndInactiveDtcs() {
+        // Zero and FF padding must not decode as phantom P0000
+        val zeroPad = UdsParser.parseUdsDtcs("59 02 FF 00 00 00 00", EcuTarget.ABS)
+        assertTrue(zeroPad is DiagnosticResult.Success)
+        assertTrue((zeroPad as DiagnosticResult.Success).data.isEmpty())
+
+        val ffPad = UdsParser.parseUdsDtcs("59 02 FF FF FF FF FF", EcuTarget.ABS)
+        assertTrue(ffPad is DiagnosticResult.Success)
+        assertTrue((ffPad as DiagnosticResult.Success).data.isEmpty())
+
+        // Inactive records (status 0x00 and 0x20 testFailedSinceLastClear only) must be skipped
+        val inactiveOnly = UdsParser.parseUdsDtcs("59 02 FF 40 31 00 00 01 18 00 20", EcuTarget.DASHBOARD)
+        assertTrue(inactiveOnly is DiagnosticResult.Success)
+        assertTrue((inactiveOnly as DiagnosticResult.Success).data.isEmpty())
+
+        // Mixed reply with inactive, padding, confirmed (0x08), testFailed (0x01), and active+confirmed (0x09)
+        val mixed = """
+            018
+            0: 59 02 FF 40 31 00 00
+            1: 40 32 00 09 01 18 00 01
+            2: 05 20 00 08 00 00 00 00
+        """.trimIndent()
+        val mixedRes = UdsParser.parseUdsDtcs(mixed, EcuTarget.ABS)
+        assertTrue(mixedRes is DiagnosticResult.Success)
+        val codes = (mixedRes as DiagnosticResult.Success).data.map { it.code }
+        assertEquals(listOf("C0032", "P0118", "P0520"), codes)
+
+        // Response pending (7F 19 78) followed by empty positive reply
+        val pendingThenEmpty = UdsParser.parseUdsDtcs("7F 19 78\r59 02 FF", EcuTarget.BCM)
+        assertTrue(pendingThenEmpty is DiagnosticResult.Success)
+        assertTrue((pendingThenEmpty as DiagnosticResult.Success).data.isEmpty())
+    }
 }
+

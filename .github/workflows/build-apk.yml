@@ -45,7 +45,7 @@ jobs:
       - name: Build Debug APK
         run: |
           chmod +x gradlew || true
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleDebug --no-daemon -PappGithubRepoUrl="${{ github.server_url }}/${{ github.repository }}"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

@@ -136,6 +136,15 @@ fun ToolsScreen(
                 }
             }
 
+            if (state.connectionState is ConnectionState.Connecting) {
+                item {
+                    NoticeBanner(
+                        text = "Reconnecting to ${state.connectionState.deviceName}…",
+                        tone = BannerTone.INFO,
+                    )
+                }
+            }
+
             // TPMS Section
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
