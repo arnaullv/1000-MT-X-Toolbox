@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">MT-X Diag</string>
+    <string name="app_name">1000 MT-X Toolbox</string>
     <string name="bike_model">CFMoto 1000 MT-X</string>
     <string name="hero_image_desc">CFMoto 1000 MT-X motorcycle illustration</string>
 
@@ -88,14 +88,10 @@
     <string name="qs_disabled_banner">Disabled — These procedures are untested and engine ECU security access (Service 0x27) is not yet implemented.</string>
     <string name="qs_badge_locked">Disabled • Untested</string>
 
-    <!-- Settings & Console -->
-    <string name="settings_title">Settings</string>
-    <string name="protocol_profile_title">Protocol Profile</string>
-    <string name="console_title">Raw OBD / UDS Console</string>
-    <string name="about_title">Open Source &amp; Transparency</string>
-    <string name="about_repo_url">https://github.com/arnaullv/Cfmoto-MTX-1000-OBD</string>
-    <string name="send">Send</string>
-    <string name="clear_log">Clear</string>
+    <!-- About -->
+    <string name="settings_title">About</string>
+    <string name="about_title">1000 MT-X Toolbox</string>
+    <string name="about_subtitle">Simple OBD-II and UDS Bluetooth diagnostics for the CFMoto 1000 MT-X.</string>
     <string name="save">Save</string>
     <string name="reset_defaults">Reset Defaults</string>
 </resources>

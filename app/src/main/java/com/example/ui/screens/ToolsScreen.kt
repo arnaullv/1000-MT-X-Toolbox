@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Sensors
@@ -321,10 +322,10 @@ fun ToolsScreen(
                 }
             }
 
-            // Advanced / Transparency link
+            // About link
             item {
                 Column {
-                    SectionLabel("Advanced & Transparency")
+                    SectionLabel("Info")
                     GroupedCard {
                         Row(
                             modifier = Modifier
@@ -342,7 +343,7 @@ fun ToolsScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Terminal,
+                                    imageVector = Icons.Rounded.Info,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp),
@@ -351,12 +352,12 @@ fun ToolsScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Protocol Profile & Raw Console",
+                                    text = "About",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "Inspect CF900-2H IDs, key constants, send raw AT/ST/UDS commands",
+                                    text = "App version and GitHub source link",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

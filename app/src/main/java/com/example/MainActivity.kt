@@ -170,12 +170,7 @@ private fun MtxDiagApp(viewModel: MainViewModel = viewModel()) {
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     if (state.showSettingsScreen) {
                         SettingsScreen(
-                            state = state,
                             onBack = { viewModel.openSettings(false) },
-                            onSaveProfile = viewModel::saveProtocolProfile,
-                            onResetProfile = viewModel::resetProtocolProfileDefaults,
-                            onSendRawCommand = viewModel::sendRawConsoleCommand,
-                            onClearConsole = viewModel::clearConsoleLog,
                         )
                     } else {
                         when (state.selectedTab) {

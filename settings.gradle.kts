@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "MT-X Diag"
+rootProject.name = "1000 MT-X Toolbox"
 
 include(":app")

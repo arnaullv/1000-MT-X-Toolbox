@@ -62,6 +62,8 @@ data class MtxProtocolProfile(
 }
 
 object MtxProtocolSpec {
+    /** GitHub repository URL for this Android APK (set once published). */
+    const val APP_GITHUB_REPO_URL = ""
     const val SOURCE_REPO_URL = "https://github.com/arnaullv/Cfmoto-MTX-1000-OBD"
     const val DEFAULT_SERVICE_KM = 5000
 
