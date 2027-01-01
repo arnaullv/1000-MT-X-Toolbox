@@ -47,11 +47,21 @@ jobs:
           chmod +x gradlew || true
           ./gradlew :app:assembleDebug --no-daemon -PappGithubRepoUrl="${{ github.server_url }}/${{ github.repository }}"
 
+      - name: Prepare versioned APK filename
+        id: apk_name
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n 1)
+          APK_FILE="1000MTX-Toolbox-v${VERSION}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK_FILE"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "filename=$APK_FILE" >> "$GITHUB_OUTPUT"
+          echo "Prepared: $APK_FILE"
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: 1000-mt-x-toolbox-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: 1000MTX-Toolbox-v${{ steps.apk_name.outputs.version }}
+          path: ${{ steps.apk_name.outputs.filename }}
 
       - name: Publish latest APK to GitHub Releases
         env:
@@ -59,7 +69,7 @@ jobs:
         run: |
           TAG="latest"
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$TAG" app/build/outputs/apk/debug/app-debug.apk \
-            --title "1000 MT-X Toolbox (Latest Debug APK)" \
+          gh release create "$TAG" "${{ steps.apk_name.outputs.filename }}" \
+            --title "1000 MT-X Toolbox v${{ steps.apk_name.outputs.version }}" \
             --notes "Automatically built from commit ${{ github.sha }}." \
             --prerelease
