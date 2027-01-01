@@ -25,7 +25,10 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.TireRepair
@@ -52,8 +55,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.protocol.ConnectionState
+import com.example.protocol.EngineShifterState
 import com.example.protocol.MtxProtocolSpec
 import com.example.protocol.QuickshifterProcedure
+import com.example.protocol.SwitchPosition
 import com.example.ui.MainUiState
 import com.example.ui.components.BannerTone
 import com.example.ui.components.GroupedCard
@@ -70,12 +75,21 @@ fun ToolsScreen(
     onReadTpms: () -> Unit,
     onRunTpmsLearn: (Boolean) -> Unit,
     onIdentifyModules: () -> Unit,
+    onTestEngineUnlock: () -> Unit,
+    onReadEngineShifter: () -> Unit,
+    onStartQsLearn: () -> Unit,
+    onPollQsStep: () -> Unit,
+    onFinishQsLearn: () -> Unit,
+    onStopQsLoop: () -> Unit,
+    onRunGearLearn: () -> Unit,
+    onClearLearned: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val mtx = LocalMtxColors.current
     val isConnected = state.connectionState is ConnectionState.Connected
     var pendingLearnIsFront by remember { mutableStateOf<Boolean?>(null) }
+    var pendingEngineAction by remember { mutableStateOf<String?>(null) }
     var expandedQsId by remember { mutableStateOf<String?>(MtxProtocolSpec.quickshifterProcedures.first().id) }
 
     pendingLearnIsFront?.let { isFront ->
@@ -107,6 +121,56 @@ fun ToolsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingLearnIsFront = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    pendingEngineAction?.let { action ->
+        val (titleText, bodyText, confirmLambda) = when (action) {
+            "qs_start" -> Triple(
+                stringResource(R.string.qs_confirm_start_title),
+                stringResource(R.string.qs_confirm_start_body, state.protocolProfile.engineKeyConstHex),
+                onStartQsLearn,
+            )
+            "gear_learn" -> Triple(
+                stringResource(R.string.qs_confirm_gear_title),
+                stringResource(R.string.qs_confirm_gear_body, state.protocolProfile.engineKeyConstHex),
+                onRunGearLearn,
+            )
+            "clear_qs" -> Triple(
+                stringResource(R.string.qs_confirm_clear_qs_title),
+                stringResource(R.string.qs_confirm_clear_qs_body),
+                { onClearLearned(true) },
+            )
+            else -> Triple(
+                stringResource(R.string.qs_confirm_clear_gear_title),
+                stringResource(R.string.qs_confirm_clear_gear_body),
+                { onClearLearned(false) },
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { pendingEngineAction = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            icon = {
+                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = mtx.warning)
+            },
+            title = { Text(titleText) },
+            text = { Text(bodyText) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingEngineAction = null
+                        confirmLambda()
+                    },
+                    modifier = Modifier.testTag("confirm_engine_action_button"),
+                ) {
+                    Text(stringResource(R.string.tpms_run_anyway), color = mtx.warning)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingEngineAction = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -309,23 +373,42 @@ fun ToolsScreen(
                 }
             }
 
-            // Quickshifter Calibration Section (3 disabled procedures with exact dealer-tool steps)
+            // Engine ECU Shifter Readings & Unlocked Quickshifter Routines
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionLabel(stringResource(R.string.qs_title))
                     NoticeBanner(
-                        text = stringResource(R.string.qs_disabled_banner),
-                        tone = BannerTone.WARNING,
-                        icon = Icons.Rounded.Lock,
+                        text = stringResource(R.string.qs_unlocked_banner, state.protocolProfile.engineKeyConstHex),
+                        tone = BannerTone.POSITIVE,
+                        icon = Icons.Rounded.LockOpen,
                     )
+
+                    EngineShifterReadingsCard(
+                        shifter = state.engineShifter,
+                        isConnected = isConnected,
+                        onReadShifter = onReadEngineShifter,
+                        onTestUnlock = onTestEngineUnlock,
+                    )
+
+                    if (state.engineShifter.isQsLoopActive) {
+                        GuidedQsSequenceCard(
+                            shifter = state.engineShifter,
+                            onPollStep = onPollQsStep,
+                            onFinish = onFinishQsLearn,
+                            onStop = onStopQsLoop,
+                        )
+                    }
 
                     MtxProtocolSpec.quickshifterProcedures.forEach { proc ->
                         QuickshifterCard(
                             procedure = proc,
+                            isBusy = state.engineShifter.isBusy,
+                            isConnected = isConnected,
                             expanded = expandedQsId == proc.id,
                             onToggle = {
                                 expandedQsId = if (expandedQsId == proc.id) null else proc.id
                             },
+                            onRunAction = { actionKey -> pendingEngineAction = actionKey },
                         )
                     }
                 }
@@ -411,10 +494,226 @@ private fun TpmsSensorCard(
 }
 
 @Composable
+private fun EngineShifterReadingsCard(
+    shifter: EngineShifterState,
+    isConnected: Boolean,
+    onReadShifter: () -> Unit,
+    onTestUnlock: () -> Unit,
+) {
+    val mtx = LocalMtxColors.current
+    fun switchText(pos: SwitchPosition): String = when (pos) {
+        SwitchPosition.ACTIVE -> "ON (1)"
+        SwitchPosition.INACTIVE -> "OFF (0)"
+        SwitchPosition.UNKNOWN -> "—"
+    }
+
+    GroupedCard {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.qs_readings_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                val badge = when (shifter.unlockConfirmed) {
+                    true -> Triple(stringResource(R.string.qs_unlock_ok_badge), mtx.positiveContainer, mtx.positive)
+                    false -> Triple(stringResource(R.string.qs_unlock_fail_badge), mtx.warningContainer, mtx.warning)
+                    null -> Triple(stringResource(R.string.qs_unlock_ready_badge), mtx.surfaceSecondary, MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                StatusBadge(text = badge.first, containerColor = badge.second, contentColor = badge.third)
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompactReadingItem("Shifter V (0321)", shifter.shifterVoltageV?.let { String.format("%.3f V", it) } ?: "—", Modifier.weight(1f))
+                CompactReadingItem("Gear (0132)", shifter.engagedGear ?: "—", Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompactReadingItem("Battery (010A)", shifter.batteryVoltageV?.let { String.format("%.1f V", it) } ?: "—", Modifier.weight(1f))
+                CompactReadingItem("RPM (0104)", shifter.rpm?.toString() ?: "—", Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompactReadingItem("Clutch (0190)", switchText(shifter.clutchSwitch0190), Modifier.weight(1f))
+                CompactReadingItem("Clutch Alt (0238)", switchText(shifter.clutchSwitch0238), Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompactReadingItem("Sidestand (0237)", switchText(shifter.sidestandSwitch), Modifier.weight(1f))
+                CompactReadingItem("Dev Angle (0231)", shifter.gearDevAngleDeg?.let { String.format("%.2f°", it) } ?: "—", Modifier.weight(1f))
+            }
+
+            HairlineDivider(insetStart = 0)
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompactReadingItem("0253", shifter.qsStep0253Hex?.let { "0x$it" } ?: "—", Modifier.weight(1f))
+                CompactReadingItem("0254", shifter.qsStep0254Hex?.let { "0x$it" } ?: "—", Modifier.weight(1f))
+                CompactReadingItem("0240", shifter.qsResult0240Hex?.let { "0x$it" } ?: "—", Modifier.weight(1f))
+                CompactReadingItem("0256", shifter.qsClear0256Hex?.let { "0x$it" } ?: "—", Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompactReadingItem("Gear 0230", shifter.gearResult0230Hex?.let { "0x$it" } ?: "—", Modifier.weight(1f))
+                CompactReadingItem("Clear 0232", shifter.gearClear0232Hex?.let { "0x$it" } ?: "—", Modifier.weight(1f))
+            }
+
+            shifter.lastMessage?.let { msg ->
+                NoticeBanner(
+                    text = msg,
+                    tone = if (shifter.lastIsError) BannerTone.WARNING else BannerTone.POSITIVE,
+                )
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = onReadShifter,
+                    enabled = !shifter.isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("read_shifter_dids_button"),
+                ) {
+                    if (shifter.isBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    } else {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.qs_read_shifter_btn))
+                    }
+                }
+                OutlinedButton(
+                    onClick = onTestUnlock,
+                    enabled = isConnected && !shifter.isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("test_engine_unlock_button"),
+                ) {
+                    Icon(Icons.Rounded.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.qs_test_unlock_btn))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactReadingItem(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = CodeTextStyle.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun GuidedQsSequenceCard(
+    shifter: EngineShifterState,
+    onPollStep: () -> Unit,
+    onFinish: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val mtx = LocalMtxColors.current
+    val seq = MtxProtocolSpec.QS_SHIFT_SEQUENCE
+    val targetGear = seq.getOrElse(shifter.qsStepIndex) { "N" }
+
+    GroupedCard {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.qs_loop_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                StatusBadge(
+                    text = "Step ${shifter.qsStepIndex + 1}/${seq.size} • $targetGear",
+                    containerColor = mtx.warningContainer,
+                    contentColor = mtx.warning,
+                )
+            }
+            Text(
+                text = seq.joinToString(" → "),
+                style = CodeTextStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(
+                    R.string.qs_loop_live_fmt,
+                    shifter.engagedGear ?: "—",
+                    shifter.qsStep0253Hex ?: "—",
+                    shifter.qsStep0254Hex ?: "—",
+                ),
+                style = CodeTextStyle,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onPollStep,
+                    enabled = !shifter.isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("qs_poll_step_button"),
+                ) {
+                    Text(stringResource(R.string.qs_poll_step_btn))
+                }
+                OutlinedButton(
+                    onClick = onFinish,
+                    enabled = !shifter.isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("qs_finish_check_button"),
+                ) {
+                    Text(stringResource(R.string.qs_check_0240_btn))
+                }
+            }
+            TextButton(
+                onClick = onStop,
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .testTag("qs_stop_loop_button"),
+            ) {
+                Text(stringResource(R.string.qs_close_loop))
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuickshifterCard(
     procedure: QuickshifterProcedure,
+    isBusy: Boolean,
+    isConnected: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
+    onRunAction: (String) -> Unit,
 ) {
     val mtx = LocalMtxColors.current
     GroupedCard {
@@ -432,9 +731,9 @@ private fun QuickshifterCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     StatusBadge(
-                        text = stringResource(R.string.qs_badge_pending),
-                        containerColor = mtx.surfaceSecondary,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = stringResource(R.string.qs_badge_ready_untested),
+                        containerColor = mtx.warningContainer,
+                        contentColor = mtx.warning,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -474,21 +773,68 @@ private fun QuickshifterCard(
                     procedure.steps.forEachIndexed { idx, step ->
                         Text("${idx + 1}. $step", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Button(
-                        onClick = {},
-                        enabled = false,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("qs_disabled_button_${procedure.id}"),
-                    ) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.qs_disabled_button))
+
+                    when (procedure.id) {
+                        "qs_self_learning" -> {
+                            OutlinedButton(
+                                onClick = { onRunAction("qs_start") },
+                                enabled = isConnected && !isBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("qs_run_self_learning_button"),
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = mtx.warning, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.qs_start_ff04_btn), color = mtx.warning)
+                            }
+                        }
+                        "gear_self_learning" -> {
+                            OutlinedButton(
+                                onClick = { onRunAction("gear_learn") },
+                                enabled = isConnected && !isBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("qs_run_gear_learning_button"),
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = mtx.warning, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.qs_start_ff02_btn), color = mtx.warning)
+                            }
+                        }
+                        else -> {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = { onRunAction("clear_qs") },
+                                    enabled = isConnected && !isBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("qs_clear_ff05_button"),
+                                ) {
+                                    Text(stringResource(R.string.qs_clear_ff05_btn), color = mtx.warning)
+                                }
+                                OutlinedButton(
+                                    onClick = { onRunAction("clear_gear") },
+                                    enabled = isConnected && !isBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("qs_clear_ff03_button"),
+                                ) {
+                                    Text(stringResource(R.string.qs_clear_ff03_btn), color = mtx.warning)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 }
+

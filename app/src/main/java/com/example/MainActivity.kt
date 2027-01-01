@@ -232,6 +232,14 @@ private fun MtxDiagApp(viewModel: MainViewModel = viewModel()) {
                                 onReadTpms = viewModel::readTpmsSensorIds,
                                 onRunTpmsLearn = viewModel::runTpmsLearnRoutine,
                                 onIdentifyModules = viewModel::identifyModules,
+                                onTestEngineUnlock = viewModel::testEngineSecurityUnlock,
+                                onReadEngineShifter = viewModel::readEngineShifterReadings,
+                                onStartQsLearn = viewModel::startQuickshifterLearning,
+                                onPollQsStep = viewModel::pollQuickshifterStep,
+                                onFinishQsLearn = viewModel::finishQuickshifterLearning,
+                                onStopQsLoop = viewModel::stopQuickshifterLoop,
+                                onRunGearLearn = viewModel::runGearSelfLearning,
+                                onClearLearned = viewModel::clearEngineLearnedValues,
                                 onOpenSettings = { viewModel.openSettings(true) },
                             )
                         }

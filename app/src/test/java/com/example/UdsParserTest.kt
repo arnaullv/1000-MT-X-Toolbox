@@ -30,6 +30,11 @@ class UdsParserTest {
         assertEquals("00002000", signKey)
 
         assertEquals("11223344", MtxSecurity.extractSeedHex("67 01 11 22 33 44"))
+
+        // Confirmed real CF900-2H Engine ECU (MSE8.0_ECU.dll) unlock exchange:
+        // 2701 -> 67 01 2B 7C A8 42 ; 2702 708ECB8B -> 67 02
+        val engineKey = MtxSecurity.computeKeyHex("2B7CA842", MtxSecurity.ENGINE_KEY_CONST_HEX)
+        assertEquals("708ECB8B", engineKey)
     }
 
     @Test
@@ -188,6 +193,18 @@ class UdsParserTest {
         assertEquals(null, UdsParser.parseVin("7F 09 11"))
         val allZeros = (listOf("49", "02", "01") + List(17) { "30" }).joinToString(" ")
         assertEquals(null, UdsParser.parseVin(allZeros))
+    }
+
+    @Test
+    fun parsesShifterStatusAndGearDeviationAngle() {
+        assertEquals("01", UdsParser.parseSingleByteHex("62 02 53 01", "0253"))
+        assertEquals("00", UdsParser.parseSingleByteHex("62 02 54 00", "0254"))
+        assertEquals("03", UdsParser.parseSingleByteHex("62 02 53 03", "0253"))
+        assertEquals("01", UdsParser.parseSingleByteHex("62 02 40 01", "0240"))
+        assertEquals(null, UdsParser.parseSingleByteHex("7F 22 31", "0253"))
+
+        // DID 0231: raw 0x0014 (20) * 0.05 = 1.00 deg
+        assertEquals(1.00, UdsParser.parseGearDevAngleDeg("62 02 31 00 14")!!, 0.001)
     }
 }
 

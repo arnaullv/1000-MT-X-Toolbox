@@ -2,15 +2,16 @@ package com.example.protocol
 
 /**
  * Verified CFMoto 1000 MT-X (CF900-2H / CF9002) UDS & Security Access implementation.
- * Source: https://github.com/arnaullv/Cfmoto-MTX-1000-OBD
+ * Source: https://github.com/arnaullv/Test-Cfmoto-MTX-1000-OBD
  */
 object MtxSecurity {
 
-    // Verified GenerateKeyEx level-1 constants (identical compiled DLL logic per module)
+    // Verified GenerateKeyEx level-1 constants (identical key formula across all modules)
     const val DASH_KEY_CONST_HEX = "34662E8D"
     const val TPMS_KEY_CONST_HEX = "593E8824"
     const val MCU_KEY_CONST_HEX = "5A1C3368"
     const val TBOX_KEY_CONST_HEX = "2E4863B9"
+    const val ENGINE_KEY_CONST_HEX = "D3522331" // Confirmed on real CF900-2H (MSE8.0_ECU.dll)
 
     fun hexToBytes(hex: String): ByteArray {
         val clean = hex.trim().uppercase().replace(" ", "")

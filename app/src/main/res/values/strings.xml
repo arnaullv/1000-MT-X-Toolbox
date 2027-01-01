@@ -123,10 +123,35 @@
     <string name="modules_identify_btn">Identify 6 CF900-2H Modules</string>
 
     <!-- Quickshifter -->
-    <string name="qs_title">Quickshifter Calibration</string>
-    <string name="qs_disabled_banner">Disabled — Exact routines are known from ActiaDiag.db XML, but Engine ECU security access (MSE8.0_ECU.dll) is not yet solved and procedures are untested on a real bike.</string>
+    <string name="qs_title">Quickshifter &amp; Engine ECU</string>
+    <string name="qs_disabled_banner">Engine ECU security access is solved, but calibration routines remain untested on a real bike.</string>
+    <string name="qs_unlocked_banner">Engine ECU (7E0/7E8) security access solved &amp; confirmed (key %1$s). Calibration routines below are unlocked — still untested on a real bike, use carefully.</string>
     <string name="qs_badge_locked">Disabled • Untested</string>
     <string name="qs_badge_pending">Disabled • MSE8.0_ECU.dll Pending</string>
+    <string name="qs_badge_ready_untested">Unlocked • Untested</string>
+    <string name="qs_readings_title">Shifter &amp; Learning Readings</string>
+    <string name="qs_unlock_ok_badge">Unlocked (67 02)</string>
+    <string name="qs_unlock_fail_badge">Unlock Failed</string>
+    <string name="qs_unlock_ready_badge">Key Ready</string>
+    <string name="qs_read_shifter_btn">Read DIDs</string>
+    <string name="qs_test_unlock_btn">Test Unlock</string>
+    <string name="qs_loop_title">Guided Shift Sequence</string>
+    <string name="qs_loop_live_fmt">Gear: %1$s • 0253: %2$s • 0254: %3$s</string>
+    <string name="qs_poll_step_btn">Poll Step</string>
+    <string name="qs_check_0240_btn">Check 0240</string>
+    <string name="qs_close_loop">Close Sequence</string>
+    <string name="qs_start_ff04_btn">Start QS Learning (FF04)</string>
+    <string name="qs_start_ff02_btn">Run Gear Learning (FF02)</string>
+    <string name="qs_clear_ff05_btn">Clear QS (FF05)</string>
+    <string name="qs_clear_ff03_btn">Clear Gear (FF03)</string>
+    <string name="qs_confirm_start_title">Start Quickshifter Learning?</string>
+    <string name="qs_confirm_start_body">Unlocks Engine ECU (7E0, key %1$s) and sends 31 01 FF 04. Put the bike on a rear-wheel paddock stand, engine idling 1,200–1,800 rpm, neutral, clutch pulled, sidestand up. Untested on hardware — continue at your own risk.</string>
+    <string name="qs_confirm_gear_title">Run Gear Self-Learning?</string>
+    <string name="qs_confirm_gear_body">Unlocks Engine ECU (7E0, key %1$s) and sends 31 01 FF 02, then reads 0230 and 0231. Confirm battery &gt;12 V, sidestand up, and clutch switch active (0238). Untested on hardware — continue at your own risk.</string>
+    <string name="qs_confirm_clear_qs_title">Clear Quickshifter Values?</string>
+    <string name="qs_confirm_clear_qs_body">Unlocks Engine ECU (7E0) and sends 31 01 FF 05 to erase stored quickshifter adaptation data, then reads 0256. Plan to run self-learning afterwards. Untested on hardware.</string>
+    <string name="qs_confirm_clear_gear_title">Clear Gear Values?</string>
+    <string name="qs_confirm_clear_gear_body">Unlocks Engine ECU (7E0) and sends 31 01 FF 03 to erase stored gear position adaptation data, then reads 0232. Plan to run self-learning afterwards. Untested on hardware.</string>
     <string name="qs_preconditions">Preconditions (via 22&lt;DID&gt;)</string>
     <string name="qs_steps">Procedure steps</string>
     <string name="qs_disabled_button">Disabled — Engine Security Unsolved</string>

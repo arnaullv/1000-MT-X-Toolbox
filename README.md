@@ -2,7 +2,7 @@
 
 A simple, clean Android diagnostic app for the **CFMoto 1000 MT-X (CF900-2H / CF9002)** motorcycle, designed to work over Bluetooth Classic (SPP/RFCOMM) with an **OBDLink LX** (STN chipset, recommended) or compatible **ELM327** adapter.
 
-Protocol definitions, module addresses, DIDs, and security-access constants are based on community research from [arnaullv/Cfmoto-MTX-1000-OBD](https://github.com/arnaullv/Cfmoto-MTX-1000-OBD).
+Protocol definitions, module addresses, DIDs, and security-access constants are based on community research from [arnaullv/Test-Cfmoto-MTX-1000-OBD](https://github.com/arnaullv/Test-Cfmoto-MTX-1000-OBD).
 
 ---
 
@@ -59,6 +59,10 @@ Protocol definitions, module addresses, DIDs, and security-access constants are 
   - Optional **Collect App Logs** checkbox on the **About** screen (records startup, navigation, Bluetooth frames, live summaries, faults, service resets, TPMS, and module scans into a local rolling 512 KB file).
   - **Send Log** shares the log as a `.txt` attachment via the standard Android share sheet; **Clear Saved Logs** deletes it anytime.
   - 100% local: no cloud backend, no user accounts, no ads, no analytics, and no automatic data uploads.
+- **Engine ECU Shifter Readings & Quickshifter Tools (`7E0`/`7E8`)**
+  - Read-only **Test Unlock** check (`10 03` → `27 01`/`27 02` with confirmed constant `D3 52 23 31`).
+  - Reads shifter voltage (`0321`), gear (`0132`), clutch (`0190`/`0238`), sidestand (`0237`), battery (`010A`), RPM (`0104`), step/result flags (`0253`, `0254`, `0240`, `0256`, `0230`, `0232`), and gear deviation angle (`0231`).
+  - Unlocked controls (with confirmation warnings, **untested on hardware**) for Quickshifter Self-Learning (`FF 04` + guided `N→1→2→3→4→5→6→5→4→3→2→1→N` step polling), Gear Position Self-Learning (`FF 02`), and Clear Learned Values (`FF 05` / `FF 03`).
 - **Languages**
   - English, Spanish, Catalan, French, Italian, German, and Russian (follows your Android device language or Android 13+ per-app language setting).
 
@@ -66,7 +70,6 @@ Protocol definitions, module addresses, DIDs, and security-access constants are 
 
 ## ❌ What This App Does NOT Do
 
-- **No Quickshifter or Gear Learning execution:** Three documented quickshifter/gear learning procedures are shown for reference only, but remain **disabled** because they are untested and Engine ECU security access (`MSE8.0_ECU.dll`) is not solved.
 - **No ABS Security Unlock:** ABS UDS DTC read/clear is supported, but CAN ABS security-access routines are not implemented.
 - **No Oil Pressure readout:** The CF9002 Engine ECU data dump does not define an oil-pressure DID (tile shows unset by default).
 - **No guaranteed TPMS support on cheap ELM327 clones:** Multi-frame `22 08 02` TPMS replies typically require an STN-based adapter such as **OBDLink LX**.
@@ -83,7 +86,7 @@ Protocol definitions, module addresses, DIDs, and security-access constants are 
 
 | Module | Request (TX) | Response (RX) | Notes |
 | --- | :---: | :---: | --- |
-| Engine ECU | `7E0` | `7E8` | OBD-II Mode `01`/`03`/`04`/`07`/`09`, CF9002 DIDs, security `MSE8.0_ECU.dll` (unsolved) |
+| Engine ECU | `7E0` | `7E8` | OBD-II Mode `01`/`03`/`04`/`07`/`09`, CF9002 DIDs, Level-1 security solved (`D3 52 23 31`) |
 | Dashboard | `714` | `794` | Service counters, TPMS, UDS DTCs, Level-1 security solved (`DASH.dll`) |
 | ABS | `7E1` | `7E9` | UDS DTCs supported; CAN security access not implemented |
 | BCM | `715` | `795` | Presence check via `22 CF 00` |
@@ -103,6 +106,12 @@ Protocol definitions, module addresses, DIDs, and security-access constants are 
 | Engine | `0238` | Clutch switch (alternate, gear-learn precondition) | 1 byte (`1` = active) |
 | Engine | `0237` | Sidestand switch | 1 byte (`0` / `1` = up / down) |
 | Engine | `0321` | Shifter sensor voltage | 2 bytes, factor `0.004883 V` |
+| Engine | `0253` / `0254` | Quickshifter learning step feedback | 1 byte (`00` = retry, `01` = done, `03` = aborted) |
+| Engine | `0240` | Quickshifter learning result | 1 byte (`01` = success) |
+| Engine | `0256` | Quickshifter clear confirmation | 1 byte (`01` = cleared) |
+| Engine | `0230` | Gear learning result | 1 byte (`01` = success) |
+| Engine | `0231` | Gear deviation angle | factor `0.05°` |
+| Engine | `0232` | Gear clear confirmation | 1 byte (`01` = cleared) |
 | Dash | `F205` | Service reset count (*Maintenance times*) | Read-only, 1 byte (increments after `F200`) |
 | Dash | `F206` | Distance to next service | Read/write, 2 bytes big-endian (`km`) |
 | Dash | `F200` | Default service reset (5,000 km) | Write-only (`2E F2 00 01`) |
@@ -112,14 +121,14 @@ Protocol definitions, module addresses, DIDs, and security-access constants are 
 ### TPMS Routines & Security Access (`SID 27` Level 1)
 
 - **TPMS Learn Routines (Dashboard `714`/`794`, untested):** Front `31 01 53 90 00`, Rear `31 01 53 91 00`. Poll status with `31 03 53 90` / `31 03 53 91` (`00` = in progress, `01` = failed, `02` = done).
-- **Known `GenerateKeyEx` Level-1 constants:** `DASH = 34662E8D`, `TPMS = 593E8824`, `MCU = 5A1C3368`, `TBOX = 2E4863B9`.
-- **Unsolved:** Engine ECU (`MSE8.0_ECU.dll`) and ABS CAN security access.
+- **Known `GenerateKeyEx` Level-1 constants:** `DASH = 34662E8D`, `TPMS = 593E8824`, `MCU = 5A1C3368`, `TBOX = 2E4863B9`, `ENGINE = D3522331` (confirmed on real hardware: seed `2B7CA842` → key `708ECB8B` → `67 02`).
+- **Unsolved:** ABS CAN security access (`ABS.dll` in the source dump is for K-line only).
 
 ---
 
-## Quickshifter Self-Learning Sequence (Reference)
+## Quickshifter Self-Learning Sequence
 
-> **Status:** Documented for reference only and **currently disabled** in the app because Engine ECU security access (`MSE8.0_ECU.dll`) is not solved and the procedure is untested on hardware.
+> **Status:** Engine ECU security access (`D3 52 23 31`) is **confirmed on real hardware**. The calibration routines themselves are unlocked in the **Tools** tab with confirmation dialogs, and remain **untested on a real bike** — proceed carefully.
 
 During **Quickshifter Self-Learning** on Engine ECU (`7E0`/`7E8`), **`0253`** and **`0254`** serve as step-by-step ECU feedback DIDs polled between gear shifts to confirm each shift was accepted before moving to the next gear:
 

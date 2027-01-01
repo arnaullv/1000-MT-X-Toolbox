@@ -100,6 +100,29 @@ data class QuickshifterProcedure(
     val reasonDisabled: String,
 )
 
+data class EngineShifterState(
+    val unlockConfirmed: Boolean? = null,
+    val shifterVoltageV: Double? = null,
+    val engagedGear: String? = null,
+    val batteryVoltageV: Double? = null,
+    val rpm: Int? = null,
+    val clutchSwitch0190: SwitchPosition = SwitchPosition.UNKNOWN,
+    val clutchSwitch0238: SwitchPosition = SwitchPosition.UNKNOWN,
+    val sidestandSwitch: SwitchPosition = SwitchPosition.UNKNOWN,
+    val qsStep0253Hex: String? = null,
+    val qsStep0254Hex: String? = null,
+    val qsResult0240Hex: String? = null,
+    val qsClear0256Hex: String? = null,
+    val gearResult0230Hex: String? = null,
+    val gearDevAngleDeg: Double? = null,
+    val gearClear0232Hex: String? = null,
+    val isBusy: Boolean = false,
+    val isQsLoopActive: Boolean = false,
+    val qsStepIndex: Int = 0,
+    val lastMessage: String? = null,
+    val lastIsError: Boolean = false,
+)
+
 enum class LogDirection { TX, RX, INFO, ERROR }
 
 data class ConsoleLogEntry(

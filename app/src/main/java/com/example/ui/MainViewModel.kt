@@ -12,6 +12,7 @@ import com.example.protocol.ConsoleLogEntry
 import com.example.protocol.DiagnosticResult
 import com.example.protocol.DtcEntry
 import com.example.protocol.EcuTarget
+import com.example.protocol.EngineShifterState
 import com.example.protocol.LiveTelemetry
 import com.example.protocol.LogDirection
 import com.example.protocol.ModuleIdentifyResult
@@ -69,6 +70,7 @@ data class MainUiState(
     val logFileSizeBytes: Long = 0L,
     val customGithubUrl: String = "",
     val vin: String? = null,
+    val engineShifter: EngineShifterState = EngineShifterState(),
 ) {
     val resolvedGithubRepoUrl: String
         get() = BuildConfig.GITHUB_REPO_URL
@@ -1189,6 +1191,592 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             _uiState.update { it.copy(isBusyIdentify = false, moduleScanResults = found) }
         }
+    }
+
+    /**
+     * Read-only Engine ECU (7E0/7E8) unlock test matching `cfmoto.py --unlock-engine-test`:
+     * `10 03` → `27 01` → `27 02 <key>` using confirmed constant `D3522331`. No writes performed.
+     */
+    fun testEngineSecurityUnlock() {
+        if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            appendLog(LogDirection.INFO, "[ENGINE] Unlock test blocked — not connected")
+            reconnectIfDisconnected("Engine unlock test requested")
+            _uiState.update {
+                it.copy(engineShifter = it.engineShifter.copy(lastMessage = "Adapter disconnected — reconnecting…", lastIsError = true))
+            }
+            return
+        }
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Engine unlock test")
+        val profile = _uiState.value.protocolProfile
+        appendLog(LogDirection.INFO, "[ENGINE] Testing security unlock on ${profile.engineTxId}/${profile.engineRxId}")
+        _uiState.update { it.copy(engineShifter = it.engineShifter.copy(isBusy = true, lastMessage = null)) }
+
+        viewModelScope.launch {
+            try {
+                val (ok, err) = enterSessionAndUnlockEngine(profile)
+                appendLog(
+                    if (ok) LogDirection.INFO else LogDirection.ERROR,
+                    if (ok) "[ENGINE] Security access GRANTED (67 02)." else "[ENGINE] Security access refused: $err",
+                )
+                _uiState.update {
+                    it.copy(
+                        engineShifter = it.engineShifter.copy(
+                            isBusy = false,
+                            unlockConfirmed = ok,
+                            lastMessage = if (ok) {
+                                "Engine ECU (7E0) security access granted (67 02)."
+                            } else {
+                                "Engine ECU unlock refused: $err"
+                            },
+                            lastIsError = !ok,
+                        ),
+                    )
+                }
+            } catch (e: IOException) {
+                _uiState.update {
+                    it.copy(
+                        engineShifter = it.engineShifter.copy(
+                            isBusy = false,
+                            lastMessage = "Connection lost during Engine unlock test. Reconnecting…",
+                            lastIsError = true,
+                        ),
+                    )
+                }
+                handleLinkDrop("Engine unlock test", e)
+            } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[ENGINE] Unlock test failed: ${e.message}")
+                _uiState.update {
+                    it.copy(
+                        engineShifter = it.engineShifter.copy(
+                            isBusy = false,
+                            lastMessage = "Engine unlock test failed: ${e.message}",
+                            lastIsError = true,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Reads all Engine ECU (7E0/7E8) shifter sensors, learning preconditions, and status DIDs.
+     */
+    fun readEngineShifterReadings() {
+        if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            appendLog(LogDirection.INFO, "[QS] Read shifter status blocked — not connected")
+            reconnectIfDisconnected("Read shifter readings requested")
+            _uiState.update {
+                it.copy(engineShifter = it.engineShifter.copy(lastMessage = "Adapter disconnected — reconnecting…", lastIsError = true))
+            }
+            return
+        }
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Read shifter readings")
+        val profile = _uiState.value.protocolProfile
+        val tx = profile.engineTxId
+        val rx = profile.engineRxId
+        appendLog(LogDirection.INFO, "[QS] Reading Engine ECU shifter & learning DIDs")
+        _uiState.update { it.copy(engineShifter = it.engineShifter.copy(isBusy = true, lastMessage = null)) }
+
+        viewModelScope.launch {
+            try {
+                suspend fun readSwitch(did: String): SwitchPosition {
+                    val raw = btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(did), 1500)
+                    val res = UdsParser.parseDidBytes(raw, did)
+                    return when ((res as? DiagnosticResult.Success)?.data?.firstOrNull()) {
+                        1 -> SwitchPosition.ACTIVE
+                        0 -> SwitchPosition.INACTIVE
+                        else -> SwitchPosition.UNKNOWN
+                    }
+                }
+
+                val shifterV = UdsParser.parseShifterVoltage(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(profile.shifterVoltageDid), 1500),
+                )
+                val gear = UdsParser.parseGear(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(profile.gearDid), 1500),
+                    profile.gearDid,
+                )
+                val battV = UdsParser.parseEcuBatteryVoltage(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_BATTERY_VOLTAGE), 1500),
+                )
+                val rpm = UdsParser.parseEcuRpm(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_ENGINE_RPM), 1500),
+                )
+                val clutch0190 = readSwitch(MtxProtocolSpec.DID_CLUTCH_SWITCH)
+                val clutch0238 = readSwitch(MtxProtocolSpec.DID_CLUTCH_SWITCH_ALT)
+                val sidestand = readSwitch(MtxProtocolSpec.DID_SIDESTAND_SWITCH)
+
+                val qs0253 = UdsParser.parseSingleByteHex(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_QS_STEP_STATUS_1), 1500),
+                    MtxProtocolSpec.DID_QS_STEP_STATUS_1,
+                )
+                val qs0254 = UdsParser.parseSingleByteHex(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_QS_STEP_STATUS_2), 1500),
+                    MtxProtocolSpec.DID_QS_STEP_STATUS_2,
+                )
+                val qs0240 = UdsParser.parseSingleByteHex(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_QS_LEARN_RESULT), 1500),
+                    MtxProtocolSpec.DID_QS_LEARN_RESULT,
+                )
+                val qs0256 = UdsParser.parseSingleByteHex(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_QS_CLEAR_RESULT), 1500),
+                    MtxProtocolSpec.DID_QS_CLEAR_RESULT,
+                )
+                val gear0230 = UdsParser.parseSingleByteHex(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_GEAR_LEARN_RESULT), 1500),
+                    MtxProtocolSpec.DID_GEAR_LEARN_RESULT,
+                )
+                val gearAngle = UdsParser.parseGearDevAngleDeg(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_GEAR_DEV_ANGLE), 1500),
+                )
+                val gear0232 = UdsParser.parseSingleByteHex(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_GEAR_CLEAR_RESULT), 1500),
+                    MtxProtocolSpec.DID_GEAR_CLEAR_RESULT,
+                )
+
+                appendLog(
+                    LogDirection.INFO,
+                    "[QS] Read: V=${shifterV ?: "-"} gear=${gear ?: "-"} batt=${battV ?: "-"} rpm=${rpm ?: "-"} 0253=${qs0253 ?: "-"} 0254=${qs0254 ?: "-"} 0240=${qs0240 ?: "-"} 0230=${gear0230 ?: "-"} 0231=${gearAngle ?: "-"}",
+                )
+
+                _uiState.update { state ->
+                    val prev = state.engineShifter
+                    state.copy(
+                        engineShifter = prev.copy(
+                            shifterVoltageV = shifterV ?: prev.shifterVoltageV,
+                            engagedGear = gear ?: prev.engagedGear,
+                            batteryVoltageV = battV ?: prev.batteryVoltageV,
+                            rpm = rpm ?: prev.rpm,
+                            clutchSwitch0190 = if (clutch0190 != SwitchPosition.UNKNOWN) clutch0190 else prev.clutchSwitch0190,
+                            clutchSwitch0238 = if (clutch0238 != SwitchPosition.UNKNOWN) clutch0238 else prev.clutchSwitch0238,
+                            sidestandSwitch = if (sidestand != SwitchPosition.UNKNOWN) sidestand else prev.sidestandSwitch,
+                            qsStep0253Hex = qs0253 ?: prev.qsStep0253Hex,
+                            qsStep0254Hex = qs0254 ?: prev.qsStep0254Hex,
+                            qsResult0240Hex = qs0240 ?: prev.qsResult0240Hex,
+                            qsClear0256Hex = qs0256 ?: prev.qsClear0256Hex,
+                            gearResult0230Hex = gear0230 ?: prev.gearResult0230Hex,
+                            gearDevAngleDeg = gearAngle ?: prev.gearDevAngleDeg,
+                            gearClear0232Hex = gear0232 ?: prev.gearClear0232Hex,
+                            isBusy = false,
+                            lastMessage = "Updated Engine ECU (7E0) shifter & learning DIDs.",
+                            lastIsError = false,
+                        ),
+                    )
+                }
+            } catch (e: IOException) {
+                _uiState.update {
+                    it.copy(
+                        engineShifter = it.engineShifter.copy(
+                            isBusy = false,
+                            lastMessage = "Connection lost while reading shifter DIDs. Reconnecting…",
+                            lastIsError = true,
+                        ),
+                    )
+                }
+                handleLinkDrop("read shifter DIDs", e)
+            } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[QS] Read shifter DIDs failed: ${e.message}")
+                _uiState.update {
+                    it.copy(
+                        engineShifter = it.engineShifter.copy(
+                            isBusy = false,
+                            lastMessage = "Read failed: ${e.message}",
+                            lastIsError = true,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Starts Quickshifter Self-Learning (`10 03` → `27 01/02` → `31 01 FF 04`).
+     * Enters guided shift sequence mode so user can shift gear-by-gear and poll `0253`/`0254`.
+     */
+    fun startQuickshifterLearning() {
+        if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            reconnectIfDisconnected("Start QS learning requested")
+            _uiState.update {
+                it.copy(engineShifter = it.engineShifter.copy(lastMessage = "Adapter disconnected — reconnecting…", lastIsError = true))
+            }
+            return
+        }
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Start QS self-learning")
+        val profile = _uiState.value.protocolProfile
+        appendLog(LogDirection.INFO, "[QS] Starting Quickshifter Self-Learning (31 01 FF 04)")
+        _uiState.update { it.copy(engineShifter = it.engineShifter.copy(isBusy = true, lastMessage = null)) }
+
+        viewModelScope.launch {
+            try {
+                val (unlocked, unlockErr) = enterSessionAndUnlockEngine(profile)
+                if (!unlocked) {
+                    _uiState.update {
+                        it.copy(
+                            engineShifter = it.engineShifter.copy(
+                                isBusy = false,
+                                unlockConfirmed = false,
+                                lastMessage = "Engine unlock refused: $unlockErr",
+                                lastIsError = true,
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+
+                val rid = MtxProtocolSpec.RID_QS_SELF_LEARN
+                val reply = UdsParser.extractPayloadHex(
+                    btClient.sendWithTargetHeader(profile.engineTxId, profile.engineRxId, "3101$rid", 2500),
+                )
+                val nrc = UdsParser.parseNegativeResponse(reply)
+                val accepted = !UdsParser.isElmError(reply) && nrc == null && reply.contains("7101$rid")
+                appendLog(
+                    if (accepted) LogDirection.INFO else LogDirection.ERROR,
+                    "[QS] 31 01 $rid reply: $reply${nrc?.let { " (${it.second})" }.orEmpty()}",
+                )
+
+                _uiState.update {
+                    it.copy(
+                        engineShifter = it.engineShifter.copy(
+                            isBusy = false,
+                            unlockConfirmed = true,
+                            isQsLoopActive = accepted,
+                            qsStepIndex = 0,
+                            lastMessage = when {
+                                accepted -> "Quickshifter learning started (71 01 FF 04). Shift N→1→2→3→4→5→6→5→4→3→2→1→N, polling 0253/0254 between shifts."
+                                nrc != null -> "Routine rejected: ${nrc.second}"
+                                else -> "Unexpected reply starting FF 04: $reply"
+                            },
+                            lastIsError = !accepted,
+                        ),
+                    )
+                }
+            } catch (e: IOException) {
+                _uiState.update {
+                    it.copy(engineShifter = it.engineShifter.copy(isBusy = false, lastMessage = "Connection lost starting QS learning. Reconnecting…", lastIsError = true))
+                }
+                handleLinkDrop("QS self-learning start", e)
+            } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[QS] Start failed: ${e.message}")
+                _uiState.update {
+                    it.copy(engineShifter = it.engineShifter.copy(isBusy = false, lastMessage = "Start failed: ${e.message}", lastIsError = true))
+                }
+            }
+        }
+    }
+
+    /** Polls DID 0253, 0254, and engaged gear 0132 up to 6 times (500ms apart) until `01` (done) or `03` (aborted). */
+    fun pollQuickshifterStep() {
+        if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            reconnectIfDisconnected("Poll QS step requested")
+            return
+        }
+        val profile = _uiState.value.protocolProfile
+        val tx = profile.engineTxId
+        val rx = profile.engineRxId
+        _uiState.update { it.copy(engineShifter = it.engineShifter.copy(isBusy = true)) }
+
+        viewModelScope.launch {
+            try {
+                var s53: String? = null
+                var s54: String? = null
+                var gear: String? = null
+                for (attempt in 1..6) {
+                    s53 = UdsParser.parseSingleByteHex(
+                        btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_QS_STEP_STATUS_1), 1500),
+                        MtxProtocolSpec.DID_QS_STEP_STATUS_1,
+                    )
+                    s54 = UdsParser.parseSingleByteHex(
+                        btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_QS_STEP_STATUS_2), 1500),
+                        MtxProtocolSpec.DID_QS_STEP_STATUS_2,
+                    )
+                    gear = UdsParser.parseGear(
+                        btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(profile.gearDid), 1500),
+                        profile.gearDid,
+                    )
+                    if (s53 == "01" || s54 == "01" || s53 == "03" || s54 == "03") break
+                    if (attempt < 6) delay(500)
+                }
+
+                val aborted = s53 == "03" || s54 == "03"
+                val stepDone = s53 == "01" || s54 == "01"
+                val maxIdx = MtxProtocolSpec.QS_SHIFT_SEQUENCE.lastIndex
+                val nextIdx = if (stepDone) (_uiState.value.engineShifter.qsStepIndex + 1).coerceAtMost(maxIdx) else _uiState.value.engineShifter.qsStepIndex
+                val nextGear = MtxProtocolSpec.QS_SHIFT_SEQUENCE[nextIdx]
+
+                val msg = when {
+                    aborted -> "ECU aborted step (0253=${s53 ?: "-"}, 0254=${s54 ?: "-"}). Stop and check preconditions."
+                    stepDone -> "Step accepted (0253=${s53 ?: "-"}, 0254=${s54 ?: "-"}). Next gear: $nextGear."
+                    else -> "Still waiting (0253=${s53 ?: "-"}, 0254=${s54 ?: "-"}). Hold gear briefly and poll again."
+                }
+                appendLog(if (aborted) LogDirection.ERROR else LogDirection.INFO, "[QS] Poll: $msg")
+
+                _uiState.update { state ->
+                    val prev = state.engineShifter
+                    state.copy(
+                        engineShifter = prev.copy(
+                            isBusy = false,
+                            isQsLoopActive = if (aborted) false else prev.isQsLoopActive,
+                            qsStepIndex = nextIdx,
+                            qsStep0253Hex = s53 ?: prev.qsStep0253Hex,
+                            qsStep0254Hex = s54 ?: prev.qsStep0254Hex,
+                            engagedGear = gear ?: prev.engagedGear,
+                            lastMessage = msg,
+                            lastIsError = aborted,
+                        ),
+                    )
+                }
+            } catch (e: IOException) {
+                _uiState.update { it.copy(engineShifter = it.engineShifter.copy(isBusy = false)) }
+                handleLinkDrop("QS poll step", e)
+            } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[QS] Poll failed: ${e.message}")
+                _uiState.update {
+                    it.copy(engineShifter = it.engineShifter.copy(isBusy = false, lastMessage = "Poll failed: ${e.message}", lastIsError = true))
+                }
+            }
+        }
+    }
+
+    /** Reads DID 0240 to confirm Quickshifter Self-Learning completion and closes the guided loop. */
+    fun finishQuickshifterLearning() {
+        if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            reconnectIfDisconnected("Check QS result requested")
+            return
+        }
+        val profile = _uiState.value.protocolProfile
+        _uiState.update { it.copy(engineShifter = it.engineShifter.copy(isBusy = true)) }
+
+        viewModelScope.launch {
+            try {
+                val res = UdsParser.parseSingleByteHex(
+                    btClient.sendWithTargetHeader(
+                        profile.engineTxId,
+                        profile.engineRxId,
+                        MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_QS_LEARN_RESULT),
+                        2000,
+                    ),
+                    MtxProtocolSpec.DID_QS_LEARN_RESULT,
+                )
+                val ok = res == "01"
+                val msg = if (ok) {
+                    "Quickshifter self-learning completed (0240 = 01)."
+                } else {
+                    "Quickshifter result 0240 = ${res ?: "unavailable"} (expected 01)."
+                }
+                appendLog(if (ok) LogDirection.INFO else LogDirection.ERROR, "[QS] $msg")
+                _uiState.update {
+                    it.copy(
+                        engineShifter = it.engineShifter.copy(
+                            isBusy = false,
+                            isQsLoopActive = false,
+                            qsResult0240Hex = res ?: it.engineShifter.qsResult0240Hex,
+                            lastMessage = msg,
+                            lastIsError = !ok,
+                        ),
+                    )
+                }
+            } catch (e: IOException) {
+                _uiState.update { it.copy(engineShifter = it.engineShifter.copy(isBusy = false)) }
+                handleLinkDrop("QS finish check", e)
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(engineShifter = it.engineShifter.copy(isBusy = false, lastMessage = "Finish check failed: ${e.message}", lastIsError = true))
+                }
+            }
+        }
+    }
+
+    fun stopQuickshifterLoop() {
+        _uiState.update {
+            it.copy(engineShifter = it.engineShifter.copy(isQsLoopActive = false, lastMessage = "Guided shift sequence closed."))
+        }
+        appendLog(LogDirection.INFO, "[QS] Guided shift sequence closed by user")
+    }
+
+    /** Runs Gear Position Self-Learning (`10 03` → `27 01/02` → `31 01 FF 02` → read `0230` & `0231`). */
+    fun runGearSelfLearning() {
+        if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            reconnectIfDisconnected("Gear self-learning requested")
+            _uiState.update {
+                it.copy(engineShifter = it.engineShifter.copy(lastMessage = "Adapter disconnected — reconnecting…", lastIsError = true))
+            }
+            return
+        }
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Gear self-learning")
+        val profile = _uiState.value.protocolProfile
+        val tx = profile.engineTxId
+        val rx = profile.engineRxId
+        appendLog(LogDirection.INFO, "[QS] Starting Gear Position Self-Learning (31 01 FF 02)")
+        _uiState.update { it.copy(engineShifter = it.engineShifter.copy(isBusy = true, lastMessage = null)) }
+
+        viewModelScope.launch {
+            try {
+                val (unlocked, unlockErr) = enterSessionAndUnlockEngine(profile)
+                if (!unlocked) {
+                    _uiState.update {
+                        it.copy(
+                            engineShifter = it.engineShifter.copy(
+                                isBusy = false,
+                                unlockConfirmed = false,
+                                lastMessage = "Engine unlock refused: $unlockErr",
+                                lastIsError = true,
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+
+                val rid = MtxProtocolSpec.RID_GEAR_SELF_LEARN
+                val reply = UdsParser.extractPayloadHex(btClient.sendWithTargetHeader(tx, rx, "3101$rid", 2500))
+                val nrc = UdsParser.parseNegativeResponse(reply)
+                if (UdsParser.isElmError(reply) || nrc != null || !reply.contains("7101$rid")) {
+                    val err = nrc?.second ?: "Unexpected reply: $reply"
+                    appendLog(LogDirection.ERROR, "[QS] Gear learn FF 02 rejected: $err")
+                    _uiState.update {
+                        it.copy(engineShifter = it.engineShifter.copy(isBusy = false, unlockConfirmed = true, lastMessage = err, lastIsError = true))
+                    }
+                    return@launch
+                }
+
+                delay(800)
+                val res0230 = UdsParser.parseSingleByteHex(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_GEAR_LEARN_RESULT), 2000),
+                    MtxProtocolSpec.DID_GEAR_LEARN_RESULT,
+                )
+                val angle = UdsParser.parseGearDevAngleDeg(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(MtxProtocolSpec.DID_GEAR_DEV_ANGLE), 2000),
+                )
+                val ok = res0230 == "01"
+                val angleText = angle?.let { String.format(Locale.US, "%.2f°", it) } ?: "—"
+                val msg = if (ok) {
+                    "Gear self-learning succeeded (0230=01). Deviation angle: $angleText."
+                } else {
+                    "Gear self-learning result 0230=${res0230 ?: "—"}. Deviation angle: $angleText."
+                }
+                appendLog(if (ok) LogDirection.INFO else LogDirection.ERROR, "[QS] $msg")
+
+                _uiState.update { state ->
+                    state.copy(
+                        engineShifter = state.engineShifter.copy(
+                            isBusy = false,
+                            unlockConfirmed = true,
+                            gearResult0230Hex = res0230 ?: state.engineShifter.gearResult0230Hex,
+                            gearDevAngleDeg = angle ?: state.engineShifter.gearDevAngleDeg,
+                            lastMessage = msg,
+                            lastIsError = !ok,
+                        ),
+                    )
+                }
+            } catch (e: IOException) {
+                _uiState.update { it.copy(engineShifter = it.engineShifter.copy(isBusy = false)) }
+                handleLinkDrop("gear self-learning", e)
+            } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[QS] Gear learn failed: ${e.message}")
+                _uiState.update {
+                    it.copy(engineShifter = it.engineShifter.copy(isBusy = false, lastMessage = "Gear learn failed: ${e.message}", lastIsError = true))
+                }
+            }
+        }
+    }
+
+    /** Clears Quickshifter (`FF 05` → verify `0256`) or Gear (`FF 03` → verify `0232`) learned values. */
+    fun clearEngineLearnedValues(isQuickshifter: Boolean) {
+        if (_uiState.value.connectionState !is ConnectionState.Connected) {
+            reconnectIfDisconnected("Clear learned values requested")
+            _uiState.update {
+                it.copy(engineShifter = it.engineShifter.copy(lastMessage = "Adapter disconnected — reconnecting…", lastIsError = true))
+            }
+            return
+        }
+        stopLivePolling(reconnectIfDisconnected = false, reason = "Clear learned values")
+        val profile = _uiState.value.protocolProfile
+        val tx = profile.engineTxId
+        val rx = profile.engineRxId
+        val rid = if (isQuickshifter) MtxProtocolSpec.RID_QS_CLEAR_LEARN else MtxProtocolSpec.RID_GEAR_CLEAR_LEARN
+        val verifyDid = if (isQuickshifter) MtxProtocolSpec.DID_QS_CLEAR_RESULT else MtxProtocolSpec.DID_GEAR_CLEAR_RESULT
+        val label = if (isQuickshifter) "quickshifter" else "gear"
+        appendLog(LogDirection.INFO, "[QS] Clearing $label learned values (31 01 $rid)")
+        _uiState.update { it.copy(engineShifter = it.engineShifter.copy(isBusy = true, lastMessage = null)) }
+
+        viewModelScope.launch {
+            try {
+                val (unlocked, unlockErr) = enterSessionAndUnlockEngine(profile)
+                if (!unlocked) {
+                    _uiState.update {
+                        it.copy(
+                            engineShifter = it.engineShifter.copy(
+                                isBusy = false,
+                                unlockConfirmed = false,
+                                lastMessage = "Engine unlock refused: $unlockErr",
+                                lastIsError = true,
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+
+                val reply = UdsParser.extractPayloadHex(btClient.sendWithTargetHeader(tx, rx, "3101$rid", 2500))
+                val nrc = UdsParser.parseNegativeResponse(reply)
+                if (UdsParser.isElmError(reply) || nrc != null || !reply.contains("7101$rid")) {
+                    val err = nrc?.second ?: "Unexpected reply: $reply"
+                    appendLog(LogDirection.ERROR, "[QS] Clear $label rejected: $err")
+                    _uiState.update {
+                        it.copy(engineShifter = it.engineShifter.copy(isBusy = false, unlockConfirmed = true, lastMessage = err, lastIsError = true))
+                    }
+                    return@launch
+                }
+
+                val verifyHex = UdsParser.parseSingleByteHex(
+                    btClient.sendWithTargetHeader(tx, rx, MtxProtocolSpec.buildReadDidCommand(verifyDid), 2000),
+                    verifyDid,
+                )
+                val ok = verifyHex == "01"
+                val msg = if (ok) {
+                    "Cleared $label learned values ($verifyDid = 01). Cycle ignition OFF before re-learning."
+                } else {
+                    "Clear $label command accepted; verify $verifyDid = ${verifyHex ?: "—"}."
+                }
+                appendLog(if (ok) LogDirection.INFO else LogDirection.ERROR, "[QS] $msg")
+
+                _uiState.update { state ->
+                    val prev = state.engineShifter
+                    state.copy(
+                        engineShifter = prev.copy(
+                            isBusy = false,
+                            unlockConfirmed = true,
+                            qsClear0256Hex = if (isQuickshifter) verifyHex ?: prev.qsClear0256Hex else prev.qsClear0256Hex,
+                            gearClear0232Hex = if (!isQuickshifter) verifyHex ?: prev.gearClear0232Hex else prev.gearClear0232Hex,
+                            lastMessage = msg,
+                            lastIsError = !ok,
+                        ),
+                    )
+                }
+            } catch (e: IOException) {
+                _uiState.update { it.copy(engineShifter = it.engineShifter.copy(isBusy = false)) }
+                handleLinkDrop("clear $label learned values", e)
+            } catch (e: Exception) {
+                appendLog(LogDirection.ERROR, "[QS] Clear $label failed: ${e.message}")
+                _uiState.update {
+                    it.copy(engineShifter = it.engineShifter.copy(isBusy = false, lastMessage = "Clear failed: ${e.message}", lastIsError = true))
+                }
+            }
+        }
+    }
+
+    private suspend fun enterSessionAndUnlockEngine(profile: MtxProtocolProfile): Pair<Boolean, String?> {
+        val sess = UdsParser.extractPayloadHex(
+            btClient.sendWithTargetHeader(profile.engineTxId, profile.engineRxId, MtxProtocolSpec.UDS_EXTENDED_SESSION, 2000),
+        )
+        if (!sess.contains("5003")) {
+            val nrc = UdsParser.parseNegativeResponse(sess)?.second
+            return false to (nrc ?: "Extended session (10 03) refused by Engine ECU: $sess")
+        }
+        return unlockSecurityLevel1(
+            profile.engineTxId,
+            profile.engineRxId,
+            profile.engineKeyConstHex,
+            "Engine ECU",
+        )
     }
 
     fun sendRawConsoleCommand(command: String) {

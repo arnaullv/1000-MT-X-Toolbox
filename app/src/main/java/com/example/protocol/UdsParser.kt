@@ -204,6 +204,24 @@ object UdsParser {
     }
 
     /**
+     * Parses a 1-byte UDS DID response into uppercase 2-char hex (e.g. "00", "01", "03").
+     */
+    fun parseSingleByteHex(rawResponse: String, didHex: String): String? {
+        val res = parseDidBytes(rawResponse, didHex)
+        val b = (res as? DiagnosticResult.Success)?.data?.firstOrNull() ?: return null
+        return "%02X".format(b and 0xFF)
+    }
+
+    /**
+     * Parses Engine ECU gear learning deviation angle `22 02 31` (factor 0.05 degrees).
+     */
+    fun parseGearDevAngleDeg(rawResponse: String): Double? {
+        val res = parseDidBytes(rawResponse, MtxProtocolSpec.DID_GEAR_DEV_ANGLE)
+        val raw = (res as? DiagnosticResult.Success)?.let { parseUnsignedInt(it.data) } ?: return null
+        return raw * 0.05
+    }
+
+    /**
      * Parses TPMS routine poll `31 03 53 90` / `31 03 53 91`.
      * Repo spec: byte at index 4 (hex offset 8) => 00 = in progress, 01 = failed, 02 = done.
      */
