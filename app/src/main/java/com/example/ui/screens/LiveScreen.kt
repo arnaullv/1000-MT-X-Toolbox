@@ -41,6 +41,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,6 +86,7 @@ fun LiveScreen(
     onDisconnectClick: () -> Unit,
     onTogglePolling: () -> Unit,
     onOpenSettings: () -> Unit,
+    onShareLog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showExtraPids by remember { mutableStateOf(false) }
@@ -154,10 +156,22 @@ fun LiveScreen(
 
             if (state.connectionState is ConnectionState.Error) {
                 item {
-                    NoticeBanner(
-                        text = state.connectionState.message,
-                        tone = BannerTone.DANGER,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NoticeBanner(
+                            text = state.connectionState.message,
+                            tone = BannerTone.DANGER,
+                        )
+                        OutlinedButton(
+                            onClick = onShareLog,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("share_bt_log_button"),
+                        ) {
+                            Text("Share Connection Log")
+                        }
+                    }
                 }
             } else if (!isConnected) {
                 item {

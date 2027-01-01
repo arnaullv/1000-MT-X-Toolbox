@@ -42,6 +42,7 @@ import com.example.ui.theme.CodeTextStyle
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onShareLog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
@@ -145,6 +146,18 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+
+                            HairlineDivider(insetStart = 0)
+
+                            OutlinedButton(
+                                onClick = onShareLog,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("about_share_log_button"),
+                            ) {
+                                Text("Share Bluetooth Connection Log")
                             }
                         }
                     }

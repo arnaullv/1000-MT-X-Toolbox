@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.protocol.ConnectionState
 import com.example.protocol.LogDirection
@@ -29,6 +30,10 @@ class Elm327BluetoothClient(
     private val context: Context,
     private val onLog: (LogDirection, String) -> Unit,
 ) {
+    companion object {
+        private const val TAG = "MTX-BT"
+    }
+
     private val sppUuid: UUID = UUID.fromString(MtxProtocolSpec.SPP_UUID)
     private val ioMutex = Mutex()
 
@@ -93,6 +98,84 @@ class Elm327BluetoothClient(
         }
     }
 
+    private fun log(dir: LogDirection, msg: String) {
+        when (dir) {
+            LogDirection.ERROR -> Log.e(TAG, msg)
+            else -> Log.d(TAG, "[$dir] $msg")
+        }
+        onLog(dir, msg)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openRfcommSocket(device: BluetoothDevice): BluetoothSocket {
+        val errors = mutableListOf<String>()
+
+        // Strategy 1: Standard secure SPP UUID
+        run {
+            var s: BluetoothSocket? = null
+            try {
+                log(LogDirection.INFO, "Attempt 1: secure RFCOMM SPP ($sppUuid)…")
+                s = device.createRfcommSocketToServiceRecord(sppUuid)
+                s.connect()
+                log(LogDirection.INFO, "Secure RFCOMM SPP connected.")
+                return s
+            } catch (e: IOException) {
+                errors.add("secure SPP: ${e.message ?: e.javaClass.simpleName}")
+                log(LogDirection.ERROR, "Secure SPP failed: ${e.message ?: e.javaClass.simpleName}")
+                try {
+                    s?.close()
+                } catch (_: IOException) {
+                }
+            }
+        }
+
+        Thread.sleep(300)
+
+        // Strategy 2: Insecure SPP UUID (common for OBDLink LX / ELM327 on Android 12+)
+        run {
+            var s: BluetoothSocket? = null
+            try {
+                log(LogDirection.INFO, "Attempt 2: insecure RFCOMM SPP…")
+                s = device.createInsecureRfcommSocketToServiceRecord(sppUuid)
+                s.connect()
+                log(LogDirection.INFO, "Insecure RFCOMM SPP connected.")
+                return s
+            } catch (e: IOException) {
+                errors.add("insecure SPP: ${e.message ?: e.javaClass.simpleName}")
+                log(LogDirection.ERROR, "Insecure SPP failed: ${e.message ?: e.javaClass.simpleName}")
+                try {
+                    s?.close()
+                } catch (_: IOException) {
+                }
+            }
+        }
+
+        Thread.sleep(300)
+
+        // Strategy 3: Direct RFCOMM channel 1 reflection fallback
+        run {
+            var s: BluetoothSocket? = null
+            try {
+                log(LogDirection.INFO, "Attempt 3: direct RFCOMM channel 1…")
+                val method = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                s = method.invoke(device, 1) as BluetoothSocket
+                s.connect()
+                log(LogDirection.INFO, "Direct RFCOMM channel 1 connected.")
+                return s
+            } catch (e: Exception) {
+                val cause = e.cause ?: e
+                errors.add("channel 1: ${cause.message ?: cause.javaClass.simpleName}")
+                log(LogDirection.ERROR, "Channel 1 failed: ${cause.message ?: cause.javaClass.simpleName}")
+                try {
+                    s?.close()
+                } catch (_: IOException) {
+                }
+            }
+        }
+
+        throw IOException(errors.joinToString(" | "))
+    }
+
     @SuppressLint("MissingPermission")
     suspend fun connect(
         address: String,
@@ -100,6 +183,7 @@ class Elm327BluetoothClient(
         profile: MtxProtocolProfile,
     ): ConnectionState = withContext(Dispatchers.IO) {
         if (!hasRequiredPermissions()) {
+            log(LogDirection.ERROR, "Missing BLUETOOTH_CONNECT permission.")
             return@withContext ConnectionState.Error("Bluetooth permission is required.")
         }
         val adapter = bluetoothAdapter
@@ -112,7 +196,8 @@ class Elm327BluetoothClient(
 
         try {
             adapter.cancelDiscovery()
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
+            log(LogDirection.INFO, "cancelDiscovery skipped: ${e.message}")
         }
 
         val device: BluetoothDevice = try {
@@ -121,68 +206,86 @@ class Elm327BluetoothClient(
             return@withContext ConnectionState.Error("Invalid Bluetooth device address.")
         }
 
+        val bondState = try {
+            device.bondState
+        } catch (_: SecurityException) {
+            -1
+        }
+        val uuidsStr = try {
+            device.uuids?.joinToString(",") { it.uuid.toString() } ?: "none cached"
+        } catch (_: SecurityException) {
+            "unavailable"
+        }
+        log(
+            LogDirection.INFO,
+            "Connecting to '$displayName' ($address) • Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) • bond=$bondState • UUIDs=$uuidsStr",
+        )
+
         var connectedSocket: BluetoothSocket? = null
         try {
-            onLog(LogDirection.INFO, "Opening RFCOMM SPP link to $displayName ($address)…")
-            connectedSocket = try {
-                val s = device.createRfcommSocketToServiceRecord(sppUuid)
-                s.connect()
-                s
-            } catch (_: IOException) {
-                val insecure = device.createInsecureRfcommSocketToServiceRecord(sppUuid)
-                insecure.connect()
-                insecure
-            }
-
+            connectedSocket = openRfcommSocket(device)
             socket = connectedSocket
             inputStream = connectedSocket.inputStream
             outputStream = connectedSocket.outputStream
             currentHeader = null
 
-            // Reset & detect STN (OBDLink LX) vs standard ELM327
-            sendRawUnlocked("ATZ", timeoutMs = 3000)
-            sendRawUnlocked("ATE0")
-            sendRawUnlocked("ATL0")
+            // Give OBDLink LX Bluetooth link a moment to wake up before ATZ
+            Thread.sleep(500)
+            try {
+                outputStream?.write("\r".toByteArray(Charsets.US_ASCII))
+                outputStream?.flush()
+                Thread.sleep(250)
+            } catch (_: IOException) {
+            }
 
-            val stnProbe = sendRawUnlocked("STI", timeoutMs = 1000)
+            // Reset & detect STN (OBDLink LX) vs standard ELM327
+            val atzReply = sendRawUnlocked("ATZ", timeoutMs = 3500)
+            if (atzReply.isEmpty()) {
+                log(LogDirection.ERROR, "ATZ returned no data — retrying wakeup + ATZ.")
+                Thread.sleep(500)
+                sendRawUnlocked("ATZ", timeoutMs = 3500)
+            }
+            sendRawUnlocked("ATE0", timeoutMs = 1500)
+            sendRawUnlocked("ATL0", timeoutMs = 1500)
+
+            val stnProbe = sendRawUnlocked("STI", timeoutMs = 1200)
             isStnChipset = stnProbe.contains("STN", ignoreCase = true) ||
                 displayName.contains("OBDLink", ignoreCase = true)
 
             if (isStnChipset) {
-                // Exact confirmed OBDLink LX / STN init sequence from arnaullv/Cfmoto-MTX-1000-OBD
-                onLog(LogDirection.INFO, "STN chipset detected — applying CF9002 flow-control init.")
+                log(LogDirection.INFO, "STN chipset detected — applying CF9002 flow-control init.")
                 for (cmd in MtxProtocolSpec.STN_INIT_COMMANDS.drop(2)) {
-                    sendRawUnlocked(cmd, timeoutMs = 1200)
+                    sendRawUnlocked(cmd, timeoutMs = 1500)
                 }
                 currentHeader = profile.dashboardTxId
             } else {
-                onLog(LogDirection.INFO, "Standard ELM327 mode — applying ISO 15765-4 CAN 11/500.")
-                sendRawUnlocked(profile.obdProtocolCommand.ifBlank { "ATSP6" })
-                sendRawUnlocked("ATH0")
-                sendRawUnlocked("ATCAF1")
-                sendRawUnlocked("ATSTFF")
-                sendRawUnlocked("ATSH${profile.dashboardTxId}")
-                sendRawUnlocked("ATCRA${profile.dashboardRxId}")
-                sendRawUnlocked("ATFCSH${profile.dashboardTxId}")
-                sendRawUnlocked("ATFCSD300000")
-                sendRawUnlocked("ATFCSM1")
+                log(LogDirection.INFO, "Standard ELM327 mode — applying ISO 15765-4 CAN 11/500.")
+                sendRawUnlocked(profile.obdProtocolCommand.ifBlank { "ATSP6" }, timeoutMs = 1500)
+                sendRawUnlocked("ATH0", timeoutMs = 1500)
+                sendRawUnlocked("ATCAF1", timeoutMs = 1500)
+                sendRawUnlocked("ATSTFF", timeoutMs = 1500)
+                sendRawUnlocked("ATSH${profile.dashboardTxId}", timeoutMs = 1500)
+                sendRawUnlocked("ATCRA${profile.dashboardRxId}", timeoutMs = 1500)
+                sendRawUnlocked("ATFCSH${profile.dashboardTxId}", timeoutMs = 1500)
+                sendRawUnlocked("ATFCSD300000", timeoutMs = 1500)
+                sendRawUnlocked("ATFCSM1", timeoutMs = 1500)
                 currentHeader = profile.dashboardTxId
             }
 
-            val adapterId = sendRawUnlocked("ATI")
+            val adapterId = sendRawUnlocked("ATI", timeoutMs = 1500)
                 .replace("\r", " ")
                 .replace("\n", " ")
                 .trim()
                 .ifBlank { if (isStnChipset) "OBDLink / STN" else "ELM327 Compatible" }
 
-            val voltage = UdsParser.parseVoltage(sendRawUnlocked("ATRV"))
-            val protoDesc = sendRawUnlocked("ATDP")
+            val voltage = UdsParser.parseVoltage(sendRawUnlocked("ATRV", timeoutMs = 1500))
+            val protoDesc = sendRawUnlocked("ATDP", timeoutMs = 1500)
                 .replace("\r", " ")
                 .replace("\n", " ")
                 .trim()
                 .ifBlank { if (isStnChipset) "ISO 15765-4 (CAN 11/500, STP33)" else profile.obdProtocolCommand }
 
-            onLog(LogDirection.INFO, "Connected: $adapterId • $protoDesc")
+            log(LogDirection.INFO, "Connected: $adapterId • $protoDesc • voltage=${voltage ?: "?"}V")
 
             ConnectionState.Connected(
                 deviceName = displayName,
@@ -199,19 +302,22 @@ class Elm327BluetoothClient(
             } catch (_: IOException) {
             }
             disconnectInternal()
-            val msg = "Could not connect to $displayName. Confirm adapter is powered and in range."
-            onLog(LogDirection.ERROR, "$msg (${e.message ?: "IOException"})")
+            val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            val msg = "Could not connect to $displayName ($detail). Close other OBD apps (like OBDLink) and retry."
+            log(LogDirection.ERROR, msg)
             ConnectionState.Error(msg)
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
             disconnectInternal()
-            ConnectionState.Error("Bluetooth permission denied.")
+            val msg = "Bluetooth permission denied (${e.message ?: "SecurityException"})."
+            log(LogDirection.ERROR, msg)
+            ConnectionState.Error(msg)
         }
     }
 
     suspend fun disconnect() = withContext(Dispatchers.IO) {
         ioMutex.withLock {
             disconnectInternal()
-            onLog(LogDirection.INFO, "Disconnected from adapter.")
+            log(LogDirection.INFO, "Disconnected from adapter.")
         }
     }
 
@@ -247,10 +353,6 @@ class Elm327BluetoothClient(
         }
     }
 
-    /**
-     * Switches CAN header, RX filter, and STN flow-control pair (`STCFCPA`) when addressing a module.
-     * Matches cfmoto.py exactly so long multi-frame replies (e.g., TPMS 220802) never drop.
-     */
     suspend fun sendWithTargetHeader(
         txHeader: String,
         rxFilter: String,
@@ -313,7 +415,7 @@ class Elm327BluetoothClient(
         }
 
         val cleanCmd = command.trim().uppercase()
-        onLog(LogDirection.TX, cleanCmd)
+        log(LogDirection.TX, cleanCmd)
 
         out.write("$cleanCmd\r".toByteArray(Charsets.US_ASCII))
         out.flush()
@@ -336,7 +438,7 @@ class Elm327BluetoothClient(
         }
 
         val response = sb.toString().replace(">", "").trim()
-        onLog(LogDirection.RX, response.ifEmpty { "(timeout)" })
+        log(LogDirection.RX, response.ifEmpty { "(timeout)" })
         return response
     }
 }

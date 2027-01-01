@@ -167,10 +167,20 @@ private fun MtxDiagApp(viewModel: MainViewModel = viewModel()) {
                     }
                 }
 
+                val shareLog: () -> Unit = {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "1000 MT-X Toolbox Bluetooth Log")
+                        putExtra(Intent.EXTRA_TEXT, viewModel.buildShareableLog())
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Share Connection Log"))
+                }
+
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     if (state.showSettingsScreen) {
                         SettingsScreen(
                             onBack = { viewModel.openSettings(false) },
+                            onShareLog = shareLog,
                         )
                     } else {
                         when (state.selectedTab) {
@@ -180,6 +190,7 @@ private fun MtxDiagApp(viewModel: MainViewModel = viewModel()) {
                                 onDisconnectClick = viewModel::disconnect,
                                 onTogglePolling = viewModel::toggleLivePolling,
                                 onOpenSettings = { viewModel.openSettings(true) },
+                                onShareLog = shareLog,
                             )
                             AppTab.FAULTS -> FaultsScreen(
                                 state = state,

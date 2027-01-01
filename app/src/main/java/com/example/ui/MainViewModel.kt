@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -915,16 +916,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         saveProtocolProfile(MtxProtocolProfile())
     }
 
+    private val logFile: File by lazy {
+        File(getApplication<Application>().filesDir, "mtx_bt_log.txt")
+    }
+
     private fun appendLog(direction: LogDirection, text: String) {
+        val ts = timeFormat.format(Date())
         val entry = ConsoleLogEntry(
             id = logSeq.getAndIncrement(),
-            timestamp = timeFormat.format(Date()),
+            timestamp = ts,
             direction = direction,
             text = text,
         )
+        try {
+            if (logFile.exists() && logFile.length() > 128 * 1024) {
+                logFile.writeText("")
+            }
+            logFile.appendText("[$ts] ${direction.name}: $text\n")
+        } catch (_: Exception) {
+        }
         _uiState.update { state ->
             state.copy(consoleLogs = (state.consoleLogs + entry).takeLast(160))
         }
+    }
+
+    fun buildShareableLog(): String {
+        val inMemory = _uiState.value.consoleLogs
+        val text = if (inMemory.isNotEmpty()) {
+            inMemory.joinToString("\n") { "[${it.timestamp}] ${it.direction.name}: ${it.text}" }
+        } else {
+            try {
+                if (logFile.exists()) logFile.readText() else ""
+            } catch (_: Exception) {
+                ""
+            }
+        }
+        return text.ifBlank { "No Bluetooth connection log entries recorded yet." }
     }
 
     override fun onCleared() {
