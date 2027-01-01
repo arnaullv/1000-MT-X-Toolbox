@@ -40,6 +40,7 @@ Protocol definitions, module addresses, DIDs, and security-access constants are 
   - Uses multi-strategy RFCOMM fallback for reliable connection on modern Android versions.
   - Automatically reconnects to your last saved adapter if the live stream stops/drops or when switching to the **Faults**, **Service**, or **Tools** tabs (skipped after a manual **Disconnect**).
 - **Live Telemetry**
+  - Automatically reads the motorcycle VIN after connecting (`09 02` → Engine `22 F1 90` → Dashboard `22 F1 90`) and displays it in the main screen header (`VIN: -` while disconnected).
   - Streams standard OBD-II Mode `01` data: RPM, speed, coolant/intake/ambient temperatures, throttle position, engine load, MAP, timing advance, and O2 sensor voltages.
   - Reads CF9002-specific Engine ECU (`7E0`/`7E8`) DIDs: engaged gear (`0132`), shifter voltage (`0321`), battery voltage (`010A`), RPM fallback (`0104`), clutch switch (`0190`), and sidestand switch (`0237`).
 - **Trouble Codes (DTCs)**
@@ -76,11 +77,51 @@ Protocol definitions, module addresses, DIDs, and security-access constants are 
 
 ---
 
-## How Quickshifter Self-Learning Works (DID `0253` & `0254`)
+## Known Protocol Reference (CF900-2H / CF9002)
 
-> **Status:** Documented for reference only and **currently disabled** in the app because Engine ECU security access (`MSE8.0_ECU.dll`) is not solved yet and the procedure is untested on hardware.
+### CAN Module Addresses (HS-CAN, 500 kbit/s, 11-bit)
 
-During **Quickshifter Self-Learning** (`Engine 7E0/7E8`), **DID `0253` and `0254` are NOT the clutch switch** (the clutch switch is **`0190`** / **`0238`**). They are the **step-by-step feedback DIDs** polled between gear shifts so the diagnostic app knows whether the ECU accepted the current shift and it is time to move to the next gear:
+| Module | Request (TX) | Response (RX) | Notes |
+| --- | :---: | :---: | --- |
+| Engine ECU | `7E0` | `7E8` | OBD-II Mode `01`/`03`/`04`/`07`/`09`, CF9002 DIDs, security `MSE8.0_ECU.dll` (unsolved) |
+| Dashboard | `714` | `794` | Service counters, TPMS, UDS DTCs, Level-1 security solved (`DASH.dll`) |
+| ABS | `7E1` | `7E9` | UDS DTCs supported; CAN security access not implemented |
+| BCM | `715` | `795` | Presence check via `22 CF 00` |
+| T-Box | `717` | `797` | Presence check via `22 CF 00`; Level-1 constant known |
+| IMU | `7D4` | `7DC` | Presence check via `22 CF 00` |
+
+### Discovered DIDs
+
+| Module | DID | Description | Scaling / Format |
+| --- | :---: | --- | --- |
+| All 6 | `CF00` | Module presence / voltage check | Read-only |
+| Engine / Dash | `F190` | Vehicle Identification Number (VIN) | ASCII (fallback to Mode `09 02`) |
+| Engine | `0104` | Engine RPM | 2 bytes, factor `0.5 rpm` |
+| Engine | `010A` | Battery voltage | Unsigned, factor `0.1 V` |
+| Engine | `0132` | Engaged gear | 1 byte (`0` = Neutral, `1–6` = gear) |
+| Engine | `0190` | Clutch switch (primary) | 1 byte (`1` = pulled / active, `0` = released) |
+| Engine | `0238` | Clutch switch (alternate, gear-learn precondition) | 1 byte (`1` = active) |
+| Engine | `0237` | Sidestand switch | 1 byte (`0` / `1` = up / down) |
+| Engine | `0321` | Shifter sensor voltage | 2 bytes, factor `0.004883 V` |
+| Dash | `F205` | Service reset count (*Maintenance times*) | Read-only, 1 byte (increments after `F200`) |
+| Dash | `F206` | Distance to next service | Read/write, 2 bytes big-endian (`km`) |
+| Dash | `F200` | Default service reset (5,000 km) | Write-only (`2E F2 00 01`) |
+| Dash | `0802` | TPMS sensor IDs (front + rear) | 8 bytes (4B front + 4B rear, multi-frame) |
+| Dash | `0600` | TPMS status | 1 byte |
+
+### TPMS Routines & Security Access (`SID 27` Level 1)
+
+- **TPMS Learn Routines (Dashboard `714`/`794`, untested):** Front `31 01 53 90 00`, Rear `31 01 53 91 00`. Poll status with `31 03 53 90` / `31 03 53 91` (`00` = in progress, `01` = failed, `02` = done).
+- **Known `GenerateKeyEx` Level-1 constants:** `DASH = 34662E8D`, `TPMS = 593E8824`, `MCU = 5A1C3368`, `TBOX = 2E4863B9`.
+- **Unsolved:** Engine ECU (`MSE8.0_ECU.dll`) and ABS CAN security access.
+
+---
+
+## Quickshifter Self-Learning Sequence (Reference)
+
+> **Status:** Documented for reference only and **currently disabled** in the app because Engine ECU security access (`MSE8.0_ECU.dll`) is not solved and the procedure is untested on hardware.
+
+During **Quickshifter Self-Learning** on Engine ECU (`7E0`/`7E8`), **`0253`** and **`0254`** serve as step-by-step ECU feedback DIDs polled between gear shifts to confirm each shift was accepted before moving to the next gear:
 
 1. **Preconditions checked via `22 <DID>`:**
    - Battery voltage > 12.0 V (`010A`, factor `0.1`)
@@ -95,14 +136,16 @@ During **Quickshifter Self-Learning** (`Engine 7E0/7E8`), **DID `0253` and `0254
 3. **Shift sequence & `0253` / `0254` feedback loop:**
    - Shift cleanly in exact order, pausing ~2 seconds in each gear:
      `N → 1 → 2 → 3 → 4 → 5 → 6 → 5 → 4 → 3 → 2 → 1 → N`
-   - Between shifts, the app polls **`22 02 53`** / **`22 02 54`** as the ECU handshake:
+   - Between shifts, the diagnostic tool polls **`22 02 53`** / **`22 02 54`** as the ECU handshake:
      - **`01`** = Step accepted / done → advance to the next gear.
      - **`00`** = Still in progress → keep waiting and re-poll (up to 6–20 retries).
      - **`03`** = Aborted → stop the routine and check preconditions or fault codes.
 4. **Final verification:**
    - Once back in Neutral, read **`22 02 40`**. A value of **`01`** confirms the full learning procedure completed successfully.
 
-*(Related documented Engine ECU routines, also disabled: **Gear Position Self-Learning** via `31 01 FF 02` verified with `0230`/`0231`, and **Clear Learned Values** via `31 01 FF 05` / `FF 03` verified with `0256`/`0232`.)*
+Related Engine ECU routines (also disabled):
+- **Gear Position Self-Learning:** `31 01 FF 02` (clutch precondition `0238`), verify completion with `22 02 30` (`01` = success) and read learned deviation angle via `22 02 31` (factor `0.05°`).
+- **Clear Learned Values:** Quickshifter `31 01 FF 05` (verify `22 02 56` = `01`); Gear `31 01 FF 03` (verify `22 02 32` = `01`).
 
 ---
 
