@@ -169,7 +169,7 @@ fun LiveScreen(
                                 .height(48.dp)
                                 .testTag("share_bt_log_button"),
                         ) {
-                            Text("Send App Log")
+                            Text(stringResource(R.string.send_app_log))
                         }
                     }
                 }
@@ -190,7 +190,7 @@ fun LiveScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TelemetryCard(
-                                title = "Engine RPM",
+                                title = stringResource(R.string.metric_rpm),
                                 value = telemetry.rpm?.let { "%,d".format(Locale.US, it) } ?: "—",
                                 unit = "rpm",
                                 icon = Icons.Rounded.Speed,
@@ -198,7 +198,7 @@ fun LiveScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             TelemetryCard(
-                                title = "Speed",
+                                title = stringResource(R.string.metric_speed),
                                 value = telemetry.speedKmh?.toString() ?: "—",
                                 unit = "km/h",
                                 icon = Icons.Rounded.TwoWheeler,
@@ -208,7 +208,7 @@ fun LiveScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TelemetryCard(
-                                title = "Gear",
+                                title = stringResource(R.string.metric_gear),
                                 value = telemetry.gear ?: "—",
                                 unit = "DID 0132",
                                 icon = Icons.Rounded.Bolt,
@@ -216,7 +216,7 @@ fun LiveScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             TelemetryCard(
-                                title = "Battery",
+                                title = stringResource(R.string.metric_battery),
                                 value = telemetry.batteryVoltage?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
                                 unit = "V",
                                 icon = Icons.Rounded.BatteryChargingFull,
@@ -226,7 +226,7 @@ fun LiveScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TelemetryCard(
-                                title = "Throttle",
+                                title = stringResource(R.string.metric_throttle),
                                 value = telemetry.throttlePercent?.let { String.format(Locale.US, "%.0f", it) } ?: "—",
                                 unit = "%",
                                 icon = Icons.Rounded.Speed,
@@ -234,7 +234,7 @@ fun LiveScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             TelemetryCard(
-                                title = "Oil Pressure",
+                                title = stringResource(R.string.metric_oil_pressure),
                                 value = telemetry.oilPressureBar?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
                                 unit = if (state.protocolProfile.oilPressureDid.isBlank()) "DID unset" else "bar",
                                 icon = Icons.Rounded.OilBarrel,
@@ -252,18 +252,18 @@ fun LiveScreen(
                     SectionLabel(stringResource(R.string.live_section_switches))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SwitchStatusCard(
-                            title = "Clutch Lever",
+                            title = stringResource(R.string.metric_clutch_lever),
                             position = telemetry.clutchSwitch,
-                            activeLabel = "Pulled In",
-                            inactiveLabel = "Released",
+                            activeLabel = stringResource(R.string.metric_clutch_active),
+                            inactiveLabel = stringResource(R.string.metric_clutch_inactive),
                             isConfigured = state.protocolProfile.clutchSwitchDid.isNotBlank(),
                             modifier = Modifier.weight(1f),
                         )
                         SwitchStatusCard(
-                            title = "Sidestand",
+                            title = stringResource(R.string.metric_sidestand),
                             position = telemetry.sidestandSwitch,
-                            activeLabel = "Open / Down",
-                            inactiveLabel = "Closed / Up",
+                            activeLabel = stringResource(R.string.metric_sidestand_active),
+                            inactiveLabel = stringResource(R.string.metric_sidestand_inactive),
                             isConfigured = state.protocolProfile.sidestandSwitchDid.isNotBlank(),
                             modifier = Modifier.weight(1f),
                         )
@@ -278,7 +278,7 @@ fun LiveScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TelemetryCard(
-                                title = "Coolant",
+                                title = stringResource(R.string.metric_coolant),
                                 value = telemetry.coolantTempC?.toString() ?: "—",
                                 unit = "°C",
                                 icon = Icons.Rounded.DeviceThermostat,
@@ -286,7 +286,7 @@ fun LiveScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             TelemetryCard(
-                                title = "Intake Air",
+                                title = stringResource(R.string.metric_intake),
                                 value = telemetry.intakeAirTempC?.toString() ?: "—",
                                 unit = "°C",
                                 icon = Icons.Rounded.DeviceThermostat,
@@ -296,7 +296,7 @@ fun LiveScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TelemetryCard(
-                                title = "O2 Sensor 1",
+                                title = stringResource(R.string.metric_o2_1),
                                 value = telemetry.o2Sensor1V?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
                                 unit = "V",
                                 icon = Icons.Rounded.Bolt,
@@ -304,7 +304,7 @@ fun LiveScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             TelemetryCard(
-                                title = "O2 Sensor 2",
+                                title = stringResource(R.string.metric_o2_2),
                                 value = telemetry.o2Sensor2V?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
                                 unit = "V",
                                 icon = Icons.Rounded.Bolt,
@@ -346,7 +346,7 @@ fun LiveScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 TelemetryCard(
-                                    title = "Engine Load",
+                                    title = stringResource(R.string.metric_engine_load),
                                     value = telemetry.engineLoadPercent?.let { String.format(Locale.US, "%.0f", it) } ?: "—",
                                     unit = "%",
                                     icon = Icons.Rounded.Speed,
@@ -354,7 +354,7 @@ fun LiveScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 TelemetryCard(
-                                    title = "MAP Pressure",
+                                    title = stringResource(R.string.metric_map_pressure),
                                     value = telemetry.mapKpa?.toString() ?: "—",
                                     unit = "kPa",
                                     icon = Icons.Rounded.OilBarrel,
@@ -364,7 +364,7 @@ fun LiveScreen(
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 TelemetryCard(
-                                    title = "Timing Adv",
+                                    title = stringResource(R.string.metric_timing_adv),
                                     value = telemetry.timingAdvanceDeg?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
                                     unit = "°",
                                     icon = Icons.Rounded.Bolt,
@@ -372,7 +372,7 @@ fun LiveScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 TelemetryCard(
-                                    title = "Ambient Temp",
+                                    title = stringResource(R.string.metric_ambient_temp),
                                     value = telemetry.ambientTempC?.toString() ?: "—",
                                     unit = "°C",
                                     icon = Icons.Rounded.DeviceThermostat,
@@ -382,7 +382,7 @@ fun LiveScreen(
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 TelemetryCard(
-                                    title = "Shifter Sensor",
+                                    title = stringResource(R.string.metric_shifter_sensor),
                                     value = telemetry.shifterVoltageV?.let { String.format(Locale.US, "%.3f", it) } ?: "—",
                                     unit = "V (0321)",
                                     icon = Icons.Rounded.Bolt,
@@ -563,7 +563,7 @@ private fun HeroVehicleCard(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
-                                        text = "Off",
+                                        text = stringResource(R.string.disconnect_short),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = HeroTextPrimary,
                                     )

@@ -101,7 +101,7 @@ fun ServiceScreen(
                             kmError = null
                         },
                         singleLine = true,
-                        label = { Text("Kilometers (km)") },
+                        label = { Text(stringResource(R.string.service_km_label)) },
                         suffix = { Text("km") },
                         isError = kmError != null,
                         supportingText = kmError?.let { { Text(it) } },
@@ -141,7 +141,7 @@ fun ServiceScreen(
                     },
                     modifier = Modifier.testTag("confirm_custom_service_button"),
                 ) {
-                    Text("Write ${profile.serviceRemainingDid}")
+                    Text(stringResource(R.string.service_write_did, profile.serviceRemainingDid))
                 }
             },
             dismissButton = {
@@ -166,7 +166,7 @@ fun ServiceScreen(
                     },
                     modifier = Modifier.testTag("confirm_default_service_button"),
                 ) {
-                    Text("Reset (${profile.serviceDefaultResetDid})")
+                    Text(stringResource(R.string.service_reset_did, profile.serviceDefaultResetDid))
                 }
             },
             dismissButton = {
@@ -193,7 +193,7 @@ fun ServiceScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        text = "Read counters and reset maintenance reminders",
+                        text = stringResource(R.string.service_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -203,7 +203,7 @@ fun ServiceScreen(
             if (state.connectionState is ConnectionState.Connecting) {
                 item {
                     NoticeBanner(
-                        text = "Reconnecting to ${state.connectionState.deviceName}…",
+                        text = stringResource(R.string.reconnecting_to, state.connectionState.deviceName),
                         tone = BannerTone.INFO,
                     )
                 }

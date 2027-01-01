@@ -76,11 +76,11 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showRepoDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("GitHub Repository URL") },
+            title = { Text(stringResource(R.string.about_github_dialog_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Enter the GitHub URL for this Android APK repository.",
+                        text = stringResource(R.string.about_github_dialog_body),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -91,7 +91,7 @@ fun SettingsScreen(
                             repoError = null
                         },
                         singleLine = true,
-                        label = { Text("Repository URL") },
+                        label = { Text(stringResource(R.string.about_github_field_label)) },
                         placeholder = { Text("https://github.com/user/repo") },
                         isError = repoError != null,
                         supportingText = repoError?.let { { Text(it) } },
@@ -106,7 +106,7 @@ fun SettingsScreen(
                     onClick = {
                         val trimmed = repoDraft.trim()
                         if (trimmed.isNotEmpty() && !trimmed.startsWith("https://") && !trimmed.startsWith("http://")) {
-                            repoError = "Start the URL with https://"
+                            repoError = context.getString(R.string.about_github_url_error)
                             return@TextButton
                         }
                         onSaveRepoUrl(trimmed)
@@ -126,7 +126,7 @@ fun SettingsScreen(
     }
 
     val formattedLogSize = when {
-        logSizeBytes <= 0L -> "Empty"
+        logSizeBytes <= 0L -> stringResource(R.string.logs_empty_label)
         logSizeBytes < 1024L -> "$logSizeBytes B"
         else -> String.format(Locale.US, "%.1f KB", logSizeBytes / 1024.0)
     }
@@ -147,7 +147,7 @@ fun SettingsScreen(
                     onClick = onBack,
                     modifier = Modifier.testTag("settings_back_button"),
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back))
                 }
                 Text(
                     text = stringResource(R.string.settings_title),
@@ -179,7 +179,7 @@ fun SettingsScreen(
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = "Version ${BuildConfig.VERSION_NAME}",
+                                        text = stringResource(R.string.about_version_fmt, BuildConfig.VERSION_NAME),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -199,7 +199,7 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "Source Code (GitHub)",
+                                    text = stringResource(R.string.about_source_code),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
@@ -245,11 +245,11 @@ fun SettingsScreen(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Open on GitHub")
+                                    Text(stringResource(R.string.about_open_github))
                                 }
                             } else {
                                 Text(
-                                    text = "Automatically embedded when built on GitHub Actions, or tap the edit icon above to set your repository address.",
+                                    text = stringResource(R.string.about_github_auto_hint),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -265,7 +265,7 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Text(
-                                text = "Diagnostics & Logs",
+                                text = stringResource(R.string.about_diagnostics_logs),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -314,7 +314,7 @@ fun SettingsScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Send Log ($formattedLogSize)")
+                                Text(stringResource(R.string.logs_send_fmt, formattedLogSize))
                             }
 
                             if (logSizeBytes > 0L) {
@@ -332,7 +332,7 @@ fun SettingsScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Clear Saved Logs")
+                                    Text(stringResource(R.string.logs_clear))
                                 }
                             }
                         }

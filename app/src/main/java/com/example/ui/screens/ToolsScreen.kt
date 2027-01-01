@@ -79,7 +79,7 @@ fun ToolsScreen(
     var expandedQsId by remember { mutableStateOf<String?>(MtxProtocolSpec.quickshifterProcedures.first().id) }
 
     pendingLearnIsFront?.let { isFront ->
-        val label = if (isFront) "Front" else "Rear"
+        val label = if (isFront) stringResource(R.string.tpms_front) else stringResource(R.string.tpms_rear)
         val rid = if (isFront) state.protocolProfile.tpmsFrontLearnRid else state.protocolProfile.tpmsRearLearnRid
         AlertDialog(
             onDismissRequest = { pendingLearnIsFront = null },
@@ -87,7 +87,7 @@ fun ToolsScreen(
             icon = {
                 Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = mtx.warning)
             },
-            title = { Text("Run Untested $label TPMS Learn?") },
+            title = { Text(stringResource(R.string.tpms_learn_confirm_title_wheel, label)) },
             text = {
                 Text(
                     "Executes exact dealer-tool sequence on Dash (714) using TPMS security key (${state.protocolProfile.tpmsKeyConstHex}) " +
@@ -102,7 +102,7 @@ fun ToolsScreen(
                     },
                     modifier = Modifier.testTag("confirm_tpms_learn_button"),
                 ) {
-                    Text("Run Anyway", color = mtx.warning)
+                    Text(stringResource(R.string.tpms_run_anyway), color = mtx.warning)
                 }
             },
             dismissButton = {
@@ -129,7 +129,7 @@ fun ToolsScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        text = "TPMS sensors, quickshifter routines, and CF900-2H bus scan",
+                        text = stringResource(R.string.tools_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -139,7 +139,7 @@ fun ToolsScreen(
             if (state.connectionState is ConnectionState.Connecting) {
                 item {
                     NoticeBanner(
-                        text = "Reconnecting to ${state.connectionState.deviceName}…",
+                        text = stringResource(R.string.reconnecting_to, state.connectionState.deviceName),
                         tone = BannerTone.INFO,
                     )
                 }
@@ -150,7 +150,7 @@ fun ToolsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionLabel("TPMS • Dash 714 / 794 (DID 0802)")
                     NoticeBanner(
-                        text = "OBDLink LX (STN chipset) is confirmed working for 22 08 02. Standard ELM327 adapters often fail on multi-frame TPMS reads/writes.",
+                        text = stringResource(R.string.tpms_obdlink_note),
                         tone = BannerTone.INFO,
                         icon = Icons.Rounded.TireRepair,
                     )
@@ -170,7 +170,7 @@ fun ToolsScreen(
 
                     state.tpmsReading.learnStatusRawHex?.let { hex ->
                         Text(
-                            text = "Learn status (22 06 00): 0x$hex",
+                            text = stringResource(R.string.tpms_learn_status_fmt, hex),
                             style = CodeTextStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 4.dp),
@@ -202,7 +202,7 @@ fun ToolsScreen(
                         } else {
                             Icon(Icons.Rounded.Sensors, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Read Sensor IDs (22 08 02)")
+                            Text(stringResource(R.string.tpms_read_ids_cmd))
                         }
                     }
 
@@ -221,7 +221,7 @@ fun ToolsScreen(
                         ) {
                             Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = mtx.warning, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Learn Front (5390)", color = mtx.warning)
+                            Text(stringResource(R.string.tpms_learn_front_cmd), color = mtx.warning)
                         }
                         OutlinedButton(
                             onClick = { pendingLearnIsFront = false },
@@ -234,7 +234,7 @@ fun ToolsScreen(
                         ) {
                             Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = mtx.warning, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Learn Rear (5391)", color = mtx.warning)
+                            Text(stringResource(R.string.tpms_learn_rear_cmd), color = mtx.warning)
                         }
                     }
 
@@ -270,7 +270,7 @@ fun ToolsScreen(
                                 } else {
                                     Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Identify 6 CF900-2H Modules")
+                                    Text(stringResource(R.string.modules_identify_btn))
                                 }
                             }
                             if (state.moduleScanResults.isNotEmpty()) {
@@ -314,7 +314,7 @@ fun ToolsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionLabel(stringResource(R.string.qs_title))
                     NoticeBanner(
-                        text = "Disabled — Exact routines are known from ActiaDiag.db XML, but Engine ECU security access (MSE8.0_ECU.dll) is not yet solved and procedures are untested on a real bike.",
+                        text = stringResource(R.string.qs_disabled_banner),
                         tone = BannerTone.WARNING,
                         icon = Icons.Rounded.Lock,
                     )
@@ -361,12 +361,12 @@ fun ToolsScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "About",
+                                    text = stringResource(R.string.settings_title),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "App version and GitHub source link",
+                                    text = stringResource(R.string.about_row_subtitle),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -432,7 +432,7 @@ private fun QuickshifterCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     StatusBadge(
-                        text = "Disabled • MSE8.0_ECU.dll Pending",
+                        text = stringResource(R.string.qs_badge_pending),
                         containerColor = mtx.surfaceSecondary,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -466,11 +466,11 @@ private fun QuickshifterCard(
                         style = CodeTextStyle,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                    Text("Preconditions (via 22<DID>)", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.qs_preconditions), style = MaterialTheme.typography.labelLarge)
                     procedure.preconditions.forEach { item ->
                         Text("• $item", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text("Procedure steps", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.qs_steps), style = MaterialTheme.typography.labelLarge)
                     procedure.steps.forEachIndexed { idx, step ->
                         Text("${idx + 1}. $step", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -485,7 +485,7 @@ private fun QuickshifterCard(
                     ) {
                         Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Disabled — Engine Security Unsolved")
+                        Text(stringResource(R.string.qs_disabled_button))
                     }
                 }
             }

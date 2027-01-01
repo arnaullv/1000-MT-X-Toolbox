@@ -112,7 +112,7 @@ fun FaultsScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        text = "Read and clear diagnostic trouble codes",
+                        text = stringResource(R.string.faults_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -122,7 +122,7 @@ fun FaultsScreen(
             if (state.connectionState is ConnectionState.Connecting) {
                 item {
                     NoticeBanner(
-                        text = "Reconnecting to ${state.connectionState.deviceName}…",
+                        text = stringResource(R.string.reconnecting_to, state.connectionState.deviceName),
                         tone = BannerTone.INFO,
                     )
                 }
